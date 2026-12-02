@@ -1,10 +1,13 @@
 
-from pathlib import Path
 import io
+import logging
+import time
 import uuid
+from pathlib import Path
 
 import joblib
 import numpy as np
+import pandas as pd
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -18,7 +21,18 @@ from backend.database import (
     get_inspection,
 )
 from backend.complaints import router as complaints_router
+from backend.mlflow_monitoring import (
+    log_inference_run,
+    get_inference_monitoring_summary,
+)
 
+
+# ---------------------------------------------------------
+# APPLICATION CONFIGURATION
+# ---------------------------------------------------------
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -61,6 +75,10 @@ PRIORITY_FEATURE_NAMES = [
 ]
 
 
+# ---------------------------------------------------------
+# FASTAPI APPLICATION
+# ---------------------------------------------------------
+
 app = FastAPI(
     title="RoadSight AI API",
     description=(
@@ -70,7 +88,6 @@ app = FastAPI(
     version="1.1.0",
 )
 
-# Register the complaint-analysis API.
 app.include_router(complaints_router)
 
 
@@ -91,6 +108,10 @@ app.add_middleware(
 )
 
 
+# ---------------------------------------------------------
+# LOAD MACHINE LEARNING MODELS
+# ---------------------------------------------------------
+
 if not YOLO_MODEL_PATH.exists():
     raise FileNotFoundError(
         f"YOLO model weights not found: {YOLO_MODEL_PATH}"
@@ -105,6 +126,10 @@ yolo_model = YOLO(str(YOLO_MODEL_PATH))
 priority_model = joblib.load(PRIORITY_MODEL_PATH)
 
 
+# ---------------------------------------------------------
+# RANDOM FOREST FEATURE GENERATION
+# ---------------------------------------------------------
+
 def create_priority_features(detections):
     """
     Build the exact 9 features expected by the trained
@@ -112,6 +137,7 @@ def create_priority_features(detections):
 
     Mean confidence is 0.0 when a class has no detections.
     """
+
     class_names = [
         "longitudinal crack",
         "transverse crack",
@@ -148,6 +174,7 @@ def create_priority_features(detections):
 
 def predict_priority(detections):
     """Return the RF priority, confidence, and class probabilities."""
+
     feature_dict = create_priority_features(detections)
 
     feature_values = [
@@ -155,8 +182,12 @@ def predict_priority(detections):
         for name in PRIORITY_FEATURE_NAMES
     ]
 
-    feature_array = np.asarray(
+    # Use a DataFrame with the original training feature names.
+    # This matches the SimpleImputer fitted during training
+    # and avoids sklearn feature-name warnings.
+    feature_array = pd.DataFrame(
         [feature_values],
+        columns=PRIORITY_FEATURE_NAMES,
         dtype=float,
     )
 
@@ -194,6 +225,10 @@ def predict_priority(detections):
     }
 
 
+# ---------------------------------------------------------
+# BASIC API ENDPOINTS
+# ---------------------------------------------------------
+
 @app.get("/")
 def root():
     return {
@@ -213,8 +248,13 @@ def health():
     }
 
 
+# ---------------------------------------------------------
+# ROAD DAMAGE PREDICTION + MLFLOW MONITORING
+# ---------------------------------------------------------
+
 @app.post("/predict")
 async def predict(file: UploadFile = File(...)):
+
     if (
         not file.content_type
         or not file.content_type.startswith("image/")
@@ -236,11 +276,16 @@ async def predict(file: UploadFile = File(...)):
         image = Image.open(
             io.BytesIO(contents)
         ).convert("RGB")
+
     except (UnidentifiedImageError, OSError):
         raise HTTPException(
             status_code=400,
             detail="The uploaded file is not a valid image.",
         )
+
+    # Measure only YOLO inference time.
+    # Image upload, database saving and MLflow logging are excluded.
+    inference_start = time.perf_counter()
 
     results = yolo_model.predict(
         source=image,
@@ -249,11 +294,16 @@ async def predict(file: UploadFile = File(...)):
         verbose=False,
     )
 
+    inference_time_ms = (
+        time.perf_counter() - inference_start
+    ) * 1000.0
+
     result = results[0]
     detections = []
 
     if result.boxes is not None:
         for box in result.boxes:
+
             class_id = int(box.cls.item())
             confidence = float(box.conf.item())
 
@@ -276,8 +326,10 @@ async def predict(file: UploadFile = File(...)):
                 }
             )
 
+    # Existing Random Forest priority prediction.
     priority_result = predict_priority(detections)
 
+    # Existing image storage.
     stored_filename = f"{uuid.uuid4().hex}.jpg"
     stored_image_path = UPLOAD_DIR / stored_filename
 
@@ -291,6 +343,7 @@ async def predict(file: UploadFile = File(...)):
         PROJECT_ROOT
     ).as_posix()
 
+    # Existing SQLite inspection saving.
     saved_inspection = save_inspection(
         filename=file.filename or "uploaded_image",
         image_width=image.width,
@@ -306,6 +359,40 @@ async def predict(file: UploadFile = File(...)):
         ],
     )
 
+    # New MLflow inference monitoring.
+    # This is deliberately isolated so monitoring failures
+    # cannot interrupt the successful prediction response.
+    try:
+        mlflow_run_id = log_inference_run(
+            inspection_id=saved_inspection["id"],
+            image_width=image.width,
+            image_height=image.height,
+            detections=detections,
+            inference_time_ms=inference_time_ms,
+        )
+
+        if mlflow_run_id:
+            logger.info(
+                "Inference recorded in MLflow. "
+                "Inspection ID=%s, Run ID=%s",
+                saved_inspection["id"],
+                mlflow_run_id,
+            )
+        else:
+            logger.warning(
+                "Inspection %s was saved, but MLflow "
+                "monitoring did not complete.",
+                saved_inspection["id"],
+            )
+
+    except Exception:
+        # Final safety boundary: never fail a prediction because
+        # optional monitoring could not be completed.
+        logger.exception(
+            "Unexpected inference-monitoring error."
+        )
+
+    # Existing API response structure is preserved.
     return {
         "id": saved_inspection["id"],
         "created_at": saved_inspection["created_at"],
@@ -327,6 +414,34 @@ async def predict(file: UploadFile = File(...)):
     }
 
 
+# ---------------------------------------------------------
+# MLFLOW INFERENCE MONITORING
+# ---------------------------------------------------------
+
+@app.get("/monitoring/inference")
+def inference_monitoring():
+    """
+    Return inference monitoring statistics from MLflow.
+    """
+
+    try:
+        return get_inference_monitoring_summary()
+
+    except Exception as error:
+        logger.exception(
+            "Could not retrieve MLflow inference monitoring data."
+        )
+
+        raise HTTPException(
+            status_code=503,
+            detail=f"MLflow monitoring is unavailable: {str(error)}",
+        ) from error
+
+
+# ---------------------------------------------------------
+# INSPECTION HISTORY
+# ---------------------------------------------------------
+
 @app.get("/inspections")
 def inspection_history():
     return list_inspections()
@@ -334,6 +449,7 @@ def inspection_history():
 
 @app.get("/inspections/{inspection_id}")
 def inspection_detail(inspection_id: int):
+
     inspection = get_inspection(inspection_id)
 
     if inspection is None:
@@ -347,6 +463,7 @@ def inspection_detail(inspection_id: int):
 
 @app.get("/inspections/{inspection_id}/image")
 def inspection_image(inspection_id: int):
+
     inspection = get_inspection(inspection_id)
 
     if inspection is None:

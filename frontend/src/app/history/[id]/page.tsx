@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+
 import {
   ArrowLeft,
   CalendarClock,
@@ -12,6 +13,7 @@ import {
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+
 import {
   Card,
   CardContent,
@@ -20,6 +22,12 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 
+// Backend API URL
+const API_URL = (
+  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
+).replace(/\/+$/, "");
+
+// Types
 type BoundingBox = {
   x1: number;
   y1: number;
@@ -52,10 +60,19 @@ type InspectionDetailPageProps = {
   params: Promise<{ id: string }>;
 };
 
+// Helper functions
 function priorityVariant(priority: string | null) {
   if (priority === "High") return "destructive" as const;
   if (priority === "Medium") return "secondary" as const;
   return "outline" as const;
+}
+
+function safePercentage(value: number | null | undefined) {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return null;
+  }
+
+  return Math.min(100, Math.max(0, value * 100));
 }
 
 export default function InspectionDetailPage({
@@ -66,23 +83,33 @@ export default function InspectionDetailPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Resolve the dynamic inspection ID from Next.js route parameters
   useEffect(() => {
     let cancelled = false;
 
     async function resolveParams() {
-      const resolved = await params;
-      if (!cancelled) {
-        setId(resolved.id);
+      try {
+        const resolved = await params;
+
+        if (!cancelled) {
+          setId(resolved.id);
+        }
+      } catch {
+        if (!cancelled) {
+          setError("Invalid inspection URL.");
+          setLoading(false);
+        }
       }
     }
 
-    resolveParams();
+    void resolveParams();
 
     return () => {
       cancelled = true;
     };
   }, [params]);
 
+  // Fetch inspection details from FastAPI
   useEffect(() => {
     if (!id) return;
 
@@ -94,13 +121,14 @@ export default function InspectionDetailPage({
         setError(null);
 
         const response = await fetch(
-          `http://localhost:8000/inspections/${id}`
+          `${API_URL}/inspections/${encodeURIComponent(id)}`
         );
 
         if (!response.ok) {
           if (response.status === 404) {
             throw new Error("Inspection not found.");
           }
+
           throw new Error("Could not load inspection details.");
         }
 
@@ -124,20 +152,23 @@ export default function InspectionDetailPage({
       }
     }
 
-    loadInspection();
+    void loadInspection();
 
     return () => {
       cancelled = true;
     };
   }, [id]);
 
+  // Backend image URL
   const imageUrl = id
-    ? `http://localhost:8000/inspections/${id}/image`
+    ? `${API_URL}/inspections/${encodeURIComponent(id)}/image`
     : "";
 
   return (
     <main className="min-h-screen bg-[#f6f7f9] p-6 md:p-10">
       <div className="mx-auto max-w-6xl space-y-8">
+
+        {/* Page heading */}
         <div className="flex items-center gap-4">
           <Link
             href="/history"
@@ -151,12 +182,14 @@ export default function InspectionDetailPage({
             <p className="text-sm text-slate-500">
               RoadSight AI / History / Inspection #{id || "..."}
             </p>
+
             <h1 className="mt-1 text-3xl font-semibold tracking-tight">
               Inspection details
             </h1>
           </div>
         </div>
 
+        {/* Loading state */}
         {loading && (
           <Card className="rounded-2xl border-slate-200 shadow-sm">
             <CardContent className="flex items-center justify-center gap-3 py-16 text-slate-500">
@@ -166,12 +199,14 @@ export default function InspectionDetailPage({
           </Card>
         )}
 
+        {/* Error state */}
         {!loading && error && (
           <Card className="rounded-2xl border-slate-200 shadow-sm">
             <CardContent className="py-12">
               <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
                 {error}
               </div>
+
               <Link
                 href="/history"
                 className="mt-4 inline-flex items-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-700"
@@ -182,14 +217,18 @@ export default function InspectionDetailPage({
           </Card>
         )}
 
+        {/* Inspection content */}
         {!loading && !error && inspection && (
           <>
+            {/* Summary cards */}
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+
               <Card className="rounded-2xl border-slate-200 shadow-sm">
                 <CardContent className="p-5">
                   <p className="text-sm text-slate-500">
                     Detections
                   </p>
+
                   <p className="mt-2 text-3xl font-semibold">
                     {inspection.detection_count}
                   </p>
@@ -201,6 +240,7 @@ export default function InspectionDetailPage({
                   <p className="text-sm text-slate-500">
                     Image dimensions
                   </p>
+
                   <p className="mt-2 text-2xl font-semibold">
                     {inspection.image_width} × {inspection.image_height}
                   </p>
@@ -212,6 +252,7 @@ export default function InspectionDetailPage({
                   <p className="text-sm text-slate-500">
                     Inspection ID
                   </p>
+
                   <p className="mt-2 text-3xl font-semibold">
                     #{inspection.id}
                   </p>
@@ -223,6 +264,7 @@ export default function InspectionDetailPage({
                   <p className="text-sm text-slate-500">
                     Estimated priority
                   </p>
+
                   <div className="mt-2">
                     <Badge variant={priorityVariant(inspection.priority)}>
                       {inspection.priority ?? "Unavailable"}
@@ -236,24 +278,30 @@ export default function InspectionDetailPage({
                   <p className="text-sm text-slate-500">
                     Priority confidence
                   </p>
+
                   <p className="mt-2 text-3xl font-semibold">
-                    {inspection.priority_confidence !== null
-                      ? `${(
-                          inspection.priority_confidence * 100
-                        ).toFixed(0)}%`
+                    {safePercentage(inspection.priority_confidence) !== null
+                      ? `${safePercentage(
+                          inspection.priority_confidence
+                        )!.toFixed(0)}%`
                       : "—"}
                   </p>
                 </CardContent>
               </Card>
+
             </div>
 
+            {/* Inspection image and information */}
             <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
+
+              {/* Inspection image */}
               <Card className="rounded-2xl border-slate-200 shadow-sm">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
                     <ImageIcon className="size-5" />
                     Inspection image
                   </CardTitle>
+
                   <CardDescription>
                     Road image with YOLO damage detections.
                   </CardDescription>
@@ -263,7 +311,11 @@ export default function InspectionDetailPage({
                   <div
                     className="relative w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-100"
                     style={{
-                      aspectRatio: `${inspection.image_width} / ${inspection.image_height}`,
+                      aspectRatio:
+                        inspection.image_width > 0 &&
+                        inspection.image_height > 0
+                          ? `${inspection.image_width} / ${inspection.image_height}`
+                          : "16 / 9",
                     }}
                   >
                     <img
@@ -272,48 +324,56 @@ export default function InspectionDetailPage({
                       className="absolute inset-0 h-full w-full object-contain"
                     />
 
-                    <svg
-                      viewBox={`0 0 ${inspection.image_width} ${inspection.image_height}`}
-                      preserveAspectRatio="none"
-                      className="absolute inset-0 h-full w-full"
-                    >
-                      {inspection.detections.map((detection, index) => {
-                        const { x1, y1, x2, y2 } = detection.bbox;
-                        const boxWidth = x2 - x1;
-                        const boxHeight = y2 - y1;
+                    {/* YOLO bounding boxes */}
+                    {inspection.image_width > 0 &&
+                      inspection.image_height > 0 && (
+                        <svg
+                          viewBox={`0 0 ${inspection.image_width} ${inspection.image_height}`}
+                          preserveAspectRatio="none"
+                          className="absolute inset-0 h-full w-full"
+                        >
+                          {inspection.detections.map(
+                            (detection, index) => {
+                              const { x1, y1, x2, y2 } = detection.bbox;
 
-                        const label = `${detection.class_name} ${(
-                          detection.confidence * 100
-                        ).toFixed(0)}%`;
+                              const boxWidth = Math.max(0, x2 - x1);
+                              const boxHeight = Math.max(0, y2 - y1);
 
-                        return (
-                          <g key={`${inspection.id}-box-${index}`}>
-                            <rect
-                              x={x1}
-                              y={y1}
-                              width={boxWidth}
-                              height={boxHeight}
-                              fill="none"
-                              stroke="#22c55e"
-                              strokeWidth={4}
-                            />
-                            <text
-                              x={x1}
-                              y={Math.max(y1 - 8, 18)}
-                              fill="#ffffff"
-                              fontSize={16}
-                              fontWeight="bold"
-                              paintOrder="stroke"
-                              stroke="#166534"
-                              strokeWidth={4}
-                              strokeLinejoin="round"
-                            >
-                              {label}
-                            </text>
-                          </g>
-                        );
-                      })}
-                    </svg>
+                              const label = `${detection.class_name} ${(
+                                detection.confidence * 100
+                              ).toFixed(0)}%`;
+
+                              return (
+                                <g key={`${inspection.id}-box-${index}`}>
+                                  <rect
+                                    x={x1}
+                                    y={y1}
+                                    width={boxWidth}
+                                    height={boxHeight}
+                                    fill="none"
+                                    stroke="#22c55e"
+                                    strokeWidth={4}
+                                  />
+
+                                  <text
+                                    x={x1}
+                                    y={Math.max(y1 - 8, 18)}
+                                    fill="#ffffff"
+                                    fontSize={16}
+                                    fontWeight="bold"
+                                    paintOrder="stroke"
+                                    stroke="#166534"
+                                    strokeWidth={4}
+                                    strokeLinejoin="round"
+                                  >
+                                    {label}
+                                  </text>
+                                </g>
+                              );
+                            }
+                          )}
+                        </svg>
+                      )}
                   </div>
 
                   <p className="mt-3 break-all text-sm text-slate-500">
@@ -322,24 +382,33 @@ export default function InspectionDetailPage({
                 </CardContent>
               </Card>
 
+              {/* Inspection information */}
               <Card className="rounded-2xl border-slate-200 shadow-sm">
                 <CardHeader>
-                  <CardTitle>Inspection information</CardTitle>
+                  <CardTitle>
+                    Inspection information
+                  </CardTitle>
+
                   <CardDescription>
                     Details recorded for this prediction.
                   </CardDescription>
                 </CardHeader>
 
                 <CardContent className="space-y-5">
+
                   <div>
                     <p className="text-sm text-slate-500">
                       Inspection date
                     </p>
+
                     <p className="mt-1 flex items-center gap-2 font-medium">
                       <CalendarClock className="size-4 text-slate-500" />
-                      {new Date(
-                        inspection.created_at
-                      ).toLocaleString()}
+
+                      {Number.isNaN(Date.parse(inspection.created_at))
+                        ? "Date unavailable"
+                        : new Date(
+                            inspection.created_at
+                          ).toLocaleString()}
                     </p>
                   </div>
 
@@ -347,6 +416,7 @@ export default function InspectionDetailPage({
                     <p className="text-sm text-slate-500">
                       Detected damage
                     </p>
+
                     <p className="mt-1 font-medium">
                       {inspection.detection_count} object(s)
                     </p>
@@ -357,6 +427,7 @@ export default function InspectionDetailPage({
                       <MapPin className="size-4 text-slate-500" />
                       Location
                     </div>
+
                     <p className="mt-2 text-sm text-slate-500">
                       No GPS location is currently recorded for this image.
                     </p>
@@ -366,19 +437,26 @@ export default function InspectionDetailPage({
                     <p className="text-sm font-medium text-amber-900">
                       Priority estimate limitation
                     </p>
+
                     <p className="mt-2 text-sm text-amber-800">
                       This is an exploratory machine-learning estimate based
                       on detected damage counts and confidence values. It
                       is not a confirmed engineering severity assessment.
                     </p>
                   </div>
+
                 </CardContent>
               </Card>
+
             </div>
 
+            {/* Priority probability breakdown */}
             <Card className="rounded-2xl border-slate-200 shadow-sm">
               <CardHeader>
-                <CardTitle>Priority probability breakdown</CardTitle>
+                <CardTitle>
+                  Priority probability breakdown
+                </CardTitle>
+
                 <CardDescription>
                   Random Forest class probabilities for this inspection.
                 </CardDescription>
@@ -388,8 +466,18 @@ export default function InspectionDetailPage({
                 {inspection.priority_probabilities ? (
                   <div className="space-y-4">
                     {["High", "Medium", "Low"].map((priority) => {
-                      const probability =
+                      const rawProbability =
                         inspection.priority_probabilities?.[priority] ?? 0;
+
+                      const probability = Math.min(
+                        1,
+                        Math.max(
+                          0,
+                          Number.isFinite(rawProbability)
+                            ? rawProbability
+                            : 0
+                        )
+                      );
 
                       return (
                         <div key={priority}>
@@ -397,6 +485,7 @@ export default function InspectionDetailPage({
                             <span className="font-medium">
                               {priority}
                             </span>
+
                             <span className="text-slate-500">
                               {(probability * 100).toFixed(1)}%
                             </span>
@@ -424,12 +513,14 @@ export default function InspectionDetailPage({
               </CardContent>
             </Card>
 
+            {/* Detection results */}
             <Card className="rounded-2xl border-slate-200 shadow-sm">
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <ScanSearch className="size-5" />
                   Detection results
                 </CardTitle>
+
                 <CardDescription>
                   Damage categories and YOLO confidence for each detected object.
                 </CardDescription>
@@ -441,6 +532,7 @@ export default function InspectionDetailPage({
                     <p className="font-medium">
                       No road damage detected
                     </p>
+
                     <p className="mt-2 text-sm text-slate-500">
                       The model did not find damage above its confidence threshold.
                     </p>
@@ -457,6 +549,7 @@ export default function InspectionDetailPage({
                             <p className="font-medium capitalize">
                               {detection.class_name}
                             </p>
+
                             <p className="mt-1 text-xs text-slate-500">
                               Detection #{index + 1}
                             </p>
@@ -464,7 +557,7 @@ export default function InspectionDetailPage({
 
                           <Badge variant="secondary">
                             {(detection.confidence * 100).toFixed(1)}%
-                            confidence
+                            {" "}confidence
                           </Badge>
                         </div>
 
@@ -484,6 +577,7 @@ export default function InspectionDetailPage({
                               <p className="text-xs text-slate-500">
                                 {label}
                               </p>
+
                               <p className="mt-1 font-medium">
                                 {value.toFixed(1)}
                               </p>
@@ -497,6 +591,7 @@ export default function InspectionDetailPage({
               </CardContent>
             </Card>
 
+            {/* Page actions */}
             <div className="flex flex-wrap gap-3">
               <Link
                 href="/history"

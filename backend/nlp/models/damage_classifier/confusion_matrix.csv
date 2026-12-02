@@ -1,0 +1,6 @@
+,alligator crack,longitudinal crack,other,pothole,transverse crack
+alligator crack,54,0,0,0,0
+longitudinal crack,0,54,0,0,0
+other,0,0,54,0,0
+pothole,0,0,0,54,0
+transverse crack,0,0,0,0,54

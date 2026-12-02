@@ -1,0 +1,1 @@
+backend/nlp/models/*/model.safetensors filter=lfs diff=lfs merge=lfs -text

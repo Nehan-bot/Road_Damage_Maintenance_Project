@@ -1,0 +1,16 @@
+{
+    "label_to_id": {
+        "alligator crack": 0,
+        "longitudinal crack": 1,
+        "other": 2,
+        "pothole": 3,
+        "transverse crack": 4
+    },
+    "id_to_label": {
+        "0": "alligator crack",
+        "1": "longitudinal crack",
+        "2": "other",
+        "3": "pothole",
+        "4": "transverse crack"
+    }
+}

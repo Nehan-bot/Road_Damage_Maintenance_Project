@@ -64,3 +64,14 @@ backend/nlp/models/*/checkpoint-*/
 
 # Local backup
 app/streamlit_app_backup_initial.py
+
+# Temporary API testing files
+inspection_45_test.jpg
+invalid_test.txt
+
+# NLP training checkpoints
+backend/nlp/models/*/training_checkpoints/
+
+# Temporary API testing files
+inspection_45_test.jpg
+invalid_test.txt
