@@ -3,6 +3,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -11,7 +12,9 @@ import {
   Send,
 } from "lucide-react";
 
-const API_URL = "http://localhost:8000";
+const API_URL = (
+  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
+).replace(/\/+$/, "");
 
 type ComplaintResult = {
   id: number;
@@ -85,7 +88,34 @@ export default function ComplaintsPage() {
   }
 
   useEffect(() => {
-    loadHistory();
+    let cancelled = false;
+
+    async function fetchInitialHistory() {
+      try {
+        const response = await fetch(`${API_URL}/api/complaints`);
+
+        if (!response.ok) {
+          throw new Error("Could not load complaint history.");
+        }
+
+        const data = await response.json();
+        if (!cancelled) {
+          setHistory(Array.isArray(data) ? data : []);
+        }
+      } catch {
+        if (!cancelled) {
+          setError(
+            "Could not load complaint history. Check that the backend is running."
+          );
+        }
+      }
+    }
+
+    void fetchInitialHistory();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   async function analyzeComplaint(event: FormEvent<HTMLFormElement>) {
@@ -143,9 +173,18 @@ export default function ComplaintsPage() {
             Back to dashboard
           </Link>
 
-          <p className="text-sm font-medium text-slate-500">
-            RoadSight AI / NLP
-          </p>
+          <div className="flex items-center gap-3">
+            <Image
+              src="/Assets/wmremove-transformed.png"
+              alt="RoadSight AI logo"
+              width={44}
+              height={44}
+              className="size-11 rounded-xl bg-slate-900 object-cover mix-blend-screen"
+            />
+            <p className="text-sm font-medium text-slate-500">
+              RoadSight AI / NLP
+            </p>
+          </div>
 
           <h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">
             Road complaint analysis
@@ -163,7 +202,7 @@ export default function ComplaintsPage() {
             <p className="font-semibold">NLP results are estimates</p>
             <p className="mt-1 text-sm leading-6">
               This prototype uses fine-tuned DistilBERT models to estimate
-              damage type and urgency. Confidence scores represent the models'
+              damage type and urgency. Confidence scores represent the models&apos;
               predicted probabilities and are not guarantees of correctness.
               Locations are extracted from complaint text and are not
               GPS-verified. Urgency is not an engineering safety assessment.

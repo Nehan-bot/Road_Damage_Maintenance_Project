@@ -1,52 +1,31 @@
+
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-
+import Image from "next/image";
 import {
-  Activity,
-  AlertTriangle,
-  Camera,
-  CheckCircle2,
-  ChevronRight,
-  Clock,
-  LayoutDashboard,
-  MapPin,
-  Settings,
-  ShieldCheck,
-  Upload,
-  RefreshCw,
-  Timer,
-  TrendingUp,
-  XCircle,
+  Activity, AlertTriangle, ArrowLeft, ArrowUpRight, Camera, CheckCircle2,
+  ChevronRight, Clock3, Gauge, History, LayoutDashboard, MapPin,
+  Menu, Moon, RefreshCw, Settings, ShieldCheck, Sun, Timer,
+  TrendingUp, Upload, Wifi, WifiOff, X, XCircle,
 } from "lucide-react";
+import {
+  Area, AreaChart, CartesianGrid, Cell, Pie, PieChart,
+  ResponsiveContainer, Tooltip, XAxis, YAxis,
+} from "recharts";
 
 import { Badge } from "@/components/ui/badge";
-
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
+  Card, CardContent, CardDescription, CardHeader, CardTitle,
 } from "@/components/ui/card";
-
 import { Separator } from "@/components/ui/separator";
-
-// --------------------------------------------------
-// API CONFIGURATION
-// --------------------------------------------------
 
 const API_URL = (
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
 ).replace(/\/+$/, "");
 
-// --------------------------------------------------
-// TYPES
-// --------------------------------------------------
-
 type Detection = {
-  class_id?: number;
   class_name: string;
   confidence: number;
 };
@@ -55,8 +34,6 @@ type InspectionSummary = {
   id: number;
   filename: string;
   created_at: string;
-  image_width?: number;
-  image_height?: number;
   detection_count?: number;
   priority?: string | null;
   priority_confidence?: number | null;
@@ -92,10 +69,6 @@ type MonitoringData = {
   recent_runs: MonitoringRun[];
 };
 
-// --------------------------------------------------
-// CONSTANTS
-// --------------------------------------------------
-
 const DAMAGE_CLASSES = [
   "longitudinal crack",
   "transverse crack",
@@ -103,139 +76,245 @@ const DAMAGE_CLASSES = [
   "pothole",
 ];
 
-const CLASS_COLORS: Record<string, string> = {
-  "longitudinal crack": "bg-blue-600",
-  "transverse crack": "bg-purple-600",
-  "alligator crack": "bg-amber-500",
-  pothole: "bg-red-500",
+const DAMAGE_COLORS: Record<string, string> = {
+  "longitudinal crack": "#3b82f6",
+  "transverse crack": "#8b5cf6",
+  "alligator crack": "#f59e0b",
+  pothole: "#f43f5e",
 };
 
-const navigation = [
-  { label: "Overview", icon: LayoutDashboard, href: "/dashboard" },
-  { label: "Road inspections", icon: Camera, href: "/inspections" },
-  { label: "Inspection history", icon: Clock, href: "/history" },
-  { label: "Priority map", icon: MapPin, href: "/history" },
-  { label: "Model monitoring", icon: Activity, href: "/dashboard" },
-  { label: "Settings", icon: Settings, href: "/dashboard" },
+const PRIORITY_COLORS: Record<string, string> = {
+  High: "#f43f5e",
+  Medium: "#f59e0b",
+  Low: "#10b981",
+  Unknown: "#94a3b8",
+};
+
+const NAVIGATION = [
+  { label: "Overview", href: "/dashboard", icon: LayoutDashboard },
+  { label: "Road inspections", href: "/inspections", icon: Camera },
+  { label: "Inspection history", href: "/history", icon: History },
+  { label: "Priority overview", href: "/priority-map", icon: MapPin },
+  { label: "Model monitoring", href: "/dashboard#monitoring", icon: Activity },
+  { label: "Settings", href: "/settings", icon: Settings },
 ];
 
-// --------------------------------------------------
-// HELPERS
-// --------------------------------------------------
-
-function formatDate(dateString: string | null) {
-  if (!dateString) return "Unavailable";
-
-  const date = new Date(dateString);
-
-  if (Number.isNaN(date.getTime())) {
-    return "Unavailable";
-  }
-
-  return date.toLocaleString();
+function formatDate(value?: string | null) {
+  if (!value) return "Unavailable";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Unavailable" : date.toLocaleString();
 }
 
-function formatNumber(value: number | null | undefined, decimals = 1) {
-  if (value === null || value === undefined || !Number.isFinite(value)) {
-    return "—";
-  }
-
-  return value.toFixed(decimals);
-}
-
-function priorityClass(priority?: string | null) {
+function priorityStyle(priority?: string | null) {
   switch (priority?.toLowerCase()) {
     case "high":
-      return "bg-red-100 text-red-700";
+      return "border-rose-500/20 bg-rose-500/10 text-rose-600 dark:text-rose-400";
     case "medium":
-      return "bg-amber-100 text-amber-700";
+      return "border-amber-500/20 bg-amber-500/10 text-amber-700 dark:text-amber-400";
     case "low":
-      return "bg-emerald-100 text-emerald-700";
+      return "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400";
     default:
-      return "bg-slate-100 text-slate-600";
+      return "border-border bg-muted text-muted-foreground";
   }
 }
 
-function statusClass(status: string) {
+function statusStyle(status: string) {
   switch (status.toUpperCase()) {
     case "FINISHED":
-      return "bg-emerald-100 text-emerald-700";
+      return "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400";
     case "FAILED":
-      return "bg-red-100 text-red-700";
+      return "border-rose-500/20 bg-rose-500/10 text-rose-600 dark:text-rose-400";
     default:
-      return "bg-amber-100 text-amber-700";
+      return "border-amber-500/20 bg-amber-500/10 text-amber-700 dark:text-amber-400";
   }
 }
 
-const linkButtonClass =
-  "inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-slate-700";
-
-const outlineLinkClass =
-  "inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50";
-
-// --------------------------------------------------
-// DISTRIBUTION BAR
-// --------------------------------------------------
-
-function DistributionBar({
-  label,
-  count,
-  maxCount,
-  colorClass,
+function SectionHeading({
+  eyebrow,
+  title,
+  description,
+  action,
 }: {
-  label: string;
-  count: number;
-  maxCount: number;
-  colorClass: string;
+  eyebrow?: string;
+  title: string;
+  description?: string;
+  action?: React.ReactNode;
 }) {
-  const width =
-    maxCount > 0 ? Math.min(100, (count / maxCount) * 100) : 0;
-
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between gap-3 text-sm">
-        <span className="capitalize text-slate-600">{label}</span>
-        <span className="font-semibold tabular-nums text-slate-900">
-          {count}
-        </span>
+    <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+      <div>
+        {eyebrow && (
+          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-primary">
+            {eyebrow}
+          </p>
+        )}
+        <h2 className="mt-1 text-xl font-bold tracking-tight sm:text-2xl">
+          {title}
+        </h2>
+        {description && (
+          <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+        )}
       </div>
-
-      <div className="h-2.5 overflow-hidden rounded-full bg-slate-100">
-        <div
-          className={`h-full rounded-full transition-all duration-500 ${colorClass}`}
-          style={{ width: `${width}%` }}
-        />
-      </div>
+      {action}
     </div>
   );
 }
 
-// --------------------------------------------------
-// DASHBOARD COMPONENT
-// --------------------------------------------------
+function MetricCard({
+  title,
+  value,
+  description,
+  icon: Icon,
+  tone,
+  loading,
+}: {
+  title: string;
+  value: string | number;
+  description: string;
+  icon: React.ElementType;
+  tone: string;
+  loading?: boolean;
+}) {
+  return (
+    <Card className="dashboard-card group overflow-hidden transition-all duration-300 hover:-translate-y-1 hover:shadow-lg">
+      <CardContent className="p-5 sm:p-6">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-muted-foreground">{title}</p>
+            <p className="mt-3 text-3xl font-bold tracking-tight tabular-nums sm:text-4xl">
+              {loading ? "—" : value}
+            </p>
+            <p className="mt-2 text-xs text-muted-foreground">{description}</p>
+          </div>
+          <div className={`flex size-11 shrink-0 items-center justify-center rounded-2xl transition-transform duration-300 group-hover:scale-110 ${tone}`}>
+            <Icon className="size-5" />
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function LoadingLines() {
+  return (
+    <div className="space-y-4 py-3">
+      {[1, 2, 3, 4].map((i) => (
+        <div key={i} className="h-3 animate-pulse rounded-full bg-muted" />
+      ))}
+    </div>
+  );
+}
+
+function EmptyChart({ message }: { message: string }) {
+  return (
+    <div className="flex h-[260px] flex-col items-center justify-center gap-2 text-center">
+      <div className="flex size-12 items-center justify-center rounded-2xl bg-muted">
+        <Activity className="size-5 text-muted-foreground" />
+      </div>
+      <p className="text-sm font-medium">{message}</p>
+      <p className="text-xs text-muted-foreground">
+        Chart data will appear when records are available.
+      </p>
+    </div>
+  );
+}
+
+function ChartTooltip({
+  active,
+  payload,
+  label,
+  suffix = "",
+}: {
+  active?: boolean;
+  payload?: Array<{ value: number; name?: string; color?: string }>;
+  label?: string;
+  suffix?: string;
+}) {
+  if (!active || !payload?.length) return null;
+
+  return (
+    <div className="rounded-xl border border-border bg-popover px-3 py-2.5 shadow-xl">
+      <p className="mb-1 text-xs text-muted-foreground">{label}</p>
+      {payload.map((item, index) => (
+        <p key={index} className="text-sm font-bold tabular-nums">
+          {Number(item.value).toFixed(1)}{suffix}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+function subscribeTheme(onStoreChange: () => void) {
+  window.addEventListener("storage", onStoreChange);
+  window.addEventListener("roadsight-theme-change", onStoreChange);
+
+  return () => {
+    window.removeEventListener("storage", onStoreChange);
+    window.removeEventListener("roadsight-theme-change", onStoreChange);
+  };
+}
+
+function getDashboardThemeSnapshot(): "light" | "dark" {
+  try {
+    const saved = localStorage.getItem("roadsight-theme");
+    if (saved === "dark" || saved === "light") return saved;
+    return window.matchMedia("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light";
+  } catch {
+    return "light";
+  }
+}
+
+function getServerDashboardThemeSnapshot(): "light" | "dark" {
+  return "light";
+}
 
 export default function DashboardPage() {
   const [inspections, setInspections] = useState<Inspection[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [apiError, setApiError] = useState("");
-
   const [monitoring, setMonitoring] = useState<MonitoringData | null>(null);
+  const [loading, setLoading] = useState(true);
   const [monitoringLoading, setMonitoringLoading] = useState(true);
+  const [apiError, setApiError] = useState("");
   const [monitoringError, setMonitoringError] = useState("");
-
-  // ------------------------------------------------
-  // LOAD INSPECTIONS
-  // ------------------------------------------------
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [mobileMenu, setMobileMenu] = useState(false);
+  const theme = useSyncExternalStore(
+    subscribeTheme,
+    getDashboardThemeSnapshot,
+    getServerDashboardThemeSnapshot
+  );
 
   useEffect(() => {
-    let cancelled = false;
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    document.documentElement.style.colorScheme = theme;
+  }, [theme]);
 
-    async function loadInspections() {
+  const toggleTheme = () => {
+    const next = theme === "dark" ? "light" : "dark";
+    document.documentElement.classList.toggle("dark", next === "dark");
+    document.documentElement.style.colorScheme = next;
+    try {
+      localStorage.setItem("roadsight-theme", next);
+    } catch {
+      // Ignore storage errors.
+    }
+    window.dispatchEvent(
+      new CustomEvent("roadsight-theme-change", { detail: { theme: next } })
+    );
+  };
+
+  const fetchDashboardData = useCallback(async () => {
+    const loadInspections = async () => {
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 15000);
+
       try {
-        setLoading(true);
-        setApiError("");
-
-        const response = await fetch(`${API_URL}/inspections`);
+        const response = await fetch(`${API_URL}/inspections`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
 
         if (!response.ok) {
           throw new Error("Could not load inspection history.");
@@ -244,25 +323,22 @@ export default function DashboardPage() {
         const summaries: InspectionSummary[] = await response.json();
 
         if (!Array.isArray(summaries)) {
-          throw new Error("The API returned an unexpected response.");
+          throw new Error("Unexpected inspection API response.");
         }
 
-        const detailedInspections = await Promise.all(
+        const details = await Promise.all(
           summaries.map(async (summary): Promise<Inspection> => {
             try {
               const detailResponse = await fetch(
-                `${API_URL}/inspections/${summary.id}`
+                `${API_URL}/inspections/${summary.id}`,
+                { cache: "no-store", signal: controller.signal }
               );
 
               if (!detailResponse.ok) {
-                return {
-                  ...summary,
-                  detections: [],
-                };
+                return { ...summary, detections: [] };
               }
 
-              const detail: { detections?: Detection[] } =
-                await detailResponse.json();
+              const detail = await detailResponse.json();
 
               return {
                 ...summary,
@@ -271,60 +347,41 @@ export default function DashboardPage() {
                   : [],
               };
             } catch {
-              return {
-                ...summary,
-                detections: [],
-              };
+              if (controller.signal.aborted) throw new Error("Dashboard data request timed out.");
+              return { ...summary, detections: [] };
             }
           })
         );
 
-        if (!cancelled) {
-          setInspections(detailedInspections);
-        }
+        setApiError("");
+        setInspections(details);
+        setLastUpdated(new Date());
       } catch (error) {
-        if (!cancelled) {
-          setApiError(
-            error instanceof Error
+        setApiError(
+          controller.signal.aborted
+            ? "Dashboard data did not load within 15 seconds. Check the FastAPI backend and retry."
+            : error instanceof Error
               ? error.message
-              : "Could not connect to the backend API."
-          );
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    }
-
-    void loadInspections();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  // ------------------------------------------------
-  // LOAD MLFLOW MONITORING
-  // ------------------------------------------------
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function loadMonitoring() {
-      try {
-        setMonitoringLoading(true);
-        setMonitoringError("");
-
-        const response = await fetch(
-          `${API_URL}/monitoring/inference`,
-          { cache: "no-store" }
+              : "Backend connection failed."
         );
+      } finally {
+        window.clearTimeout(timeoutId);
+        setLoading(false);
+      }
+    };
+
+    const loadMonitoring = async () => {
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 8000);
+
+      try {
+        const response = await fetch(`${API_URL}/monitoring/inference`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
 
         if (!response.ok) {
-          throw new Error(
-            "Could not load MLflow monitoring data. Check that MLflow is running."
-          );
+          throw new Error("Could not load MLflow monitoring data.");
         }
 
         const data: MonitoringData = await response.json();
@@ -334,813 +391,981 @@ export default function DashboardPage() {
           !Array.isArray(data.recent_runs) ||
           !data.class_distribution
         ) {
-          throw new Error("The monitoring API returned an invalid response.");
+          throw new Error("Invalid monitoring API response.");
         }
 
-        if (!cancelled) {
-          setMonitoring(data);
-        }
+        setMonitoringError("");
+        setMonitoring(data);
       } catch (error) {
-        if (!cancelled) {
-          setMonitoringError(
-            error instanceof Error
-              ? error.message
-              : "Could not connect to MLflow monitoring."
-          );
-        }
+        setMonitoringError(
+          controller.signal.aborted
+            ? "MLflow monitoring did not respond within 8 seconds. Check that the tracking server is running at http://127.0.0.1:5000."
+            : error instanceof Error
+            ? error.message
+            : "Monitoring connection failed."
+        );
       } finally {
-        if (!cancelled) {
-          setMonitoringLoading(false);
-        }
+        window.clearTimeout(timeoutId);
+        setMonitoringLoading(false);
       }
-    }
-
-    void loadMonitoring();
-
-    return () => {
-      cancelled = true;
     };
+
+    await Promise.all([loadInspections(), loadMonitoring()]);
   }, []);
 
-  // ------------------------------------------------
-  // INSPECTION ANALYTICS
-  // ------------------------------------------------
+  const loadDashboard = useCallback(async (manual = false) => {
+    if (manual) setRefreshing(true);
+
+    setLoading(true);
+    setMonitoringLoading(true);
+    setApiError("");
+    setMonitoringError("");
+
+    await fetchDashboardData();
+    setRefreshing(false);
+  }, [fetchDashboardData]);
+
+  useEffect(() => {
+    void fetchDashboardData();
+  }, [fetchDashboardData]);
 
   const analytics = useMemo(() => {
     const classCounts: Record<string, number> = {};
-
-    DAMAGE_CLASSES.forEach((className) => {
-      classCounts[className] = 0;
-    });
+    DAMAGE_CLASSES.forEach((name) => (classCounts[name] = 0));
 
     let totalDetections = 0;
 
-    inspections.forEach((inspection) => {
+    inspections.forEach((item) => {
       totalDetections +=
-        typeof inspection.detection_count === "number"
-          ? inspection.detection_count
-          : inspection.detections.length;
+        typeof item.detection_count === "number"
+          ? item.detection_count
+          : item.detections.length;
 
-      inspection.detections.forEach((detection) => {
-        const className = detection.class_name?.toLowerCase();
-
-        if (className && className in classCounts) {
-          classCounts[className] += 1;
-        }
+      item.detections.forEach((detection) => {
+        const name = detection.class_name?.toLowerCase();
+        if (name && name in classCounts) classCounts[name]++;
       });
     });
 
-    const highPriority = inspections.filter(
-      (inspection) => inspection.priority?.toLowerCase() === "high"
+    const high = inspections.filter(
+      (i) => i.priority?.toLowerCase() === "high"
     ).length;
 
-    const mediumPriority = inspections.filter(
-      (inspection) => inspection.priority?.toLowerCase() === "medium"
+    const medium = inspections.filter(
+      (i) => i.priority?.toLowerCase() === "medium"
     ).length;
 
-    const lowPriority = inspections.filter(
-      (inspection) => inspection.priority?.toLowerCase() === "low"
+    const low = inspections.filter(
+      (i) => i.priority?.toLowerCase() === "low"
     ).length;
 
-    const mostCommonClass = Object.entries(classCounts).sort(
+    const mostCommon = Object.entries(classCounts).sort(
       (a, b) => b[1] - a[1]
     )[0];
 
     return {
       totalInspections: inspections.length,
       totalDetections,
-      highPriority,
-      mediumPriority,
-      lowPriority,
+      high,
+      medium,
+      low,
       classCounts,
-      mostCommonClass:
-        mostCommonClass && mostCommonClass[1] > 0
-          ? mostCommonClass[0]
-          : "No detections yet",
-      mostCommonCount:
-        mostCommonClass && mostCommonClass[1] > 0
-          ? mostCommonClass[1]
-          : 0,
+      mostCommonClass: mostCommon?.[1] ? mostCommon[0] : "No detections yet",
+      mostCommonCount: mostCommon?.[1] ?? 0,
     };
   }, [inspections]);
 
-  const recentInspections = inspections.slice(0, 5);
+  const priorityChartData = [
+    { name: "High", value: analytics.high },
+    { name: "Medium", value: analytics.medium },
+    { name: "Low", value: analytics.low },
+  ].filter((item) => item.value > 0);
 
-  const maxDamageCount = Math.max(
-    0,
-    ...Object.values(analytics.classCounts)
-  );
-
-  const maxPriorityCount = Math.max(
-    analytics.highPriority,
-    analytics.mediumPriority,
-    analytics.lowPriority,
-    0
-  );
-
-  // ------------------------------------------------
-  // MONITORING HELPERS
-  // ------------------------------------------------
+  const damageChartData = DAMAGE_CLASSES.map((name) => ({
+    name,
+    count: analytics.classCounts[name],
+    fill: DAMAGE_COLORS[name],
+  }));
 
   const monitoringRuns = monitoring?.recent_runs ?? [];
 
-  const latestRuns = monitoringRuns.slice(0, 10);
-
-  const monitoringClasses = DAMAGE_CLASSES.map((className) => ({
-    name: className,
-    count: monitoring?.class_distribution?.[className] ?? 0,
-  }));
-
-  const maxMonitoringClassCount = Math.max(
-    0,
-    ...monitoringClasses.map((item) => item.count)
-  );
-
-  const latencyRuns = [...monitoringRuns]
+  const latencyData = [...monitoringRuns]
     .filter(
       (run) =>
         run.inference_time_ms !== null &&
         Number.isFinite(run.inference_time_ms)
     )
-    .reverse();
+    .reverse()
+    .map((run, index) => ({
+      name: run.inspection_id
+        ? `#${run.inspection_id}`
+        : `Run ${index + 1}`,
+      latency: run.inference_time_ms ?? 0,
+    }));
 
-  const confidenceRuns = [...monitoringRuns]
+  const confidenceData = [...monitoringRuns]
     .filter(
       (run) =>
         run.total_detections > 0 &&
         Number.isFinite(run.mean_confidence)
     )
-    .reverse();
+    .reverse()
+    .map((run, index) => ({
+      name: run.inspection_id
+        ? `#${run.inspection_id}`
+        : `Run ${index + 1}`,
+      confidence: Math.max(
+        0,
+        Math.min(100, run.mean_confidence * 100)
+      ),
+    }));
 
-  const maxLatency = Math.max(
-    1,
-    ...latencyRuns.map((run) => run.inference_time_ms ?? 0)
-  );
+  const monitoringClassData = DAMAGE_CLASSES.map((name) => ({
+    name,
+    count: monitoring?.class_distribution?.[name] ?? 0,
+    fill: DAMAGE_COLORS[name],
+  }));
 
-  // ------------------------------------------------
-  // RENDER
-  // ------------------------------------------------
+  const apiConnected = !apiError;
 
   return (
-    <main className="min-h-screen bg-[#f6f7f9] text-slate-900">
+    <main className="min-h-screen bg-background text-foreground">
       <div className="flex min-h-screen">
-
-        {/* SIDEBAR */}
-        <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-white p-5 md:flex md:flex-col">
-          <div className="flex items-center gap-3 px-2 py-3">
-            <div className="flex size-10 items-center justify-center rounded-xl bg-slate-900 text-white">
-              <ShieldCheck className="size-5" />
+        {/* Sidebar */}
+        <aside className="sticky top-0 hidden h-screen w-[260px] shrink-0 flex-col overflow-y-auto border-r border-sidebar-border bg-sidebar p-5 text-sidebar-foreground md:flex">
+          <Link href="/dashboard" className="flex items-center gap-3 px-2 py-3">
+            <div className="flex size-11 items-center justify-center overflow-hidden rounded-2xl bg-sidebar-primary shadow-lg">
+              <Image
+                src="/Assets/wmremove-transformed.png"
+                alt="RoadSight AI logo"
+                width={44}
+                height={44}
+                className="size-full object-cover mix-blend-screen"
+              />
             </div>
-
             <div>
-              <p className="text-lg font-bold tracking-tight">
-                RoadSight AI
-              </p>
-
-              <p className="text-xs text-slate-500">
-                Road intelligence
+              <p className="text-lg font-bold tracking-tight">RoadSight AI</p>
+              <p className="text-[10px] font-semibold tracking-[0.18em] text-sidebar-foreground/50">
+                ROAD INTELLIGENCE
               </p>
             </div>
-          </div>
+          </Link>
 
-          <p className="mb-3 mt-10 px-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
+          <p className="mb-3 mt-10 px-3 text-[10px] font-bold uppercase tracking-[0.2em] text-sidebar-foreground/45">
             Workspace
           </p>
 
           <nav className="space-y-1">
-            {navigation.map((item) => {
+            {NAVIGATION.map((item, index) => {
               const Icon = item.icon;
 
               return (
                 <Link
                   key={item.label}
                   href={item.href}
-                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                    item.label === "Overview"
-                      ? "bg-slate-900 text-white"
-                      : "text-slate-600 hover:bg-slate-100"
+                  className={`group flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium transition-all duration-200 ${
+                    index === 0
+                      ? "bg-sidebar-primary text-sidebar-primary-foreground shadow-md"
+                      : "text-sidebar-foreground/70 hover:translate-x-0.5 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                   }`}
                 >
-                  <Icon className="size-4" />
+                  <Icon className="size-[17px]" />
                   {item.label}
+                  {index === 0 && (
+                    <span className="ml-auto size-1.5 rounded-full bg-current" />
+                  )}
                 </Link>
               );
             })}
           </nav>
 
-          <div className="mt-auto rounded-2xl bg-slate-50 p-4">
-            <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
-              {apiError ? (
-                <AlertTriangle className="size-4 text-amber-600" />
-              ) : (
-                <CheckCircle2 className="size-4 text-emerald-600" />
-              )}
-
+          <div className="mt-auto rounded-2xl border border-sidebar-border bg-sidebar-accent/40 p-4">
+            <div className="flex items-center gap-2 text-sm font-semibold">
+              <span
+                className={`size-2 rounded-full ${
+                  apiConnected ? "bg-emerald-400" : "bg-rose-400"
+                }`}
+              />
               System status
             </div>
-
-            <p className="text-xs leading-5 text-slate-500">
-              {apiError
-                ? "Backend API is not reachable. Start FastAPI to load dashboard data."
-                : "Dashboard connected to the inspection history API."}
+            <p className="mt-2 text-xs leading-5 text-sidebar-foreground/55">
+              {apiConnected
+                ? "Backend connection available."
+                : "Backend API unavailable. Start FastAPI to load inspection data."}
             </p>
           </div>
         </aside>
 
-        {/* MAIN CONTENT */}
         <section className="min-w-0 flex-1">
-
-          {/* HEADER */}
-          <header className="flex h-20 items-center justify-between border-b border-slate-200 bg-white px-6 md:px-10">
-            <div>
-              <p className="text-sm text-slate-500">
-                Workspace / Overview
-              </p>
-
-              <h1 className="text-xl font-semibold tracking-tight">
-                Road condition dashboard
-              </h1>
+          {/* Header */}
+          <header className="sticky top-0 z-30 flex min-h-[68px] items-center justify-between border-b border-border bg-background/85 px-4 backdrop-blur-xl sm:px-7 lg:px-9">
+            <div className="flex items-center gap-3">
+              <Link
+                href="/"
+                aria-label="Back to landing page"
+                title="Back to landing page"
+                className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition hover:bg-muted hover:text-foreground"
+              >
+                <ArrowLeft className="size-4" />
+              </Link>
+              <button
+                type="button"
+                onClick={() => setMobileMenu(true)}
+                aria-label="Open navigation"
+                className="rounded-xl p-2 hover:bg-muted md:hidden"
+              >
+                <Menu className="size-5" />
+              </button>
+              <div>
+                <p className="hidden text-[11px] text-muted-foreground sm:block">
+                  Workspace / Overview
+                </p>
+                <h1 className="text-base font-bold tracking-tight sm:text-lg">
+                  Road condition dashboard
+                </h1>
+              </div>
             </div>
 
-            <Badge
-              variant="secondary"
-              className="gap-2 rounded-full px-3 py-1.5"
-            >
-              <span
-                className={`size-2 rounded-full ${
-                  apiError ? "bg-amber-500" : "bg-emerald-500"
-                }`}
-              />
-
-              {apiError ? "API disconnected" : "API connected"}
-            </Badge>
-          </header>
-
-          <div className="mx-auto max-w-7xl space-y-8 p-6 md:p-10">
-
-            {/* PAGE INTRODUCTION */}
-            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-              <div>
-                <p className="text-sm font-medium text-slate-500">
-                  Road Operations
-                </p>
-
-                <h2 className="mt-2 text-3xl font-semibold tracking-tight">
-                  Dashboard overview
-                </h2>
-
-                <p className="mt-2 text-slate-500">
-                  Monitor detected road damage and review maintenance
-                  priority estimates.
-                </p>
+            <div className="flex items-center gap-2">
+              <div className="hidden items-center gap-2 rounded-full border border-border bg-card px-3 py-2 text-xs sm:flex">
+                {apiConnected ? (
+                  <Wifi className="size-3.5 text-emerald-500" />
+                ) : (
+                  <WifiOff className="size-3.5 text-rose-500" />
+                )}
+                <span className="text-muted-foreground">
+                  {apiConnected ? "API connected" : "API disconnected"}
+                </span>
               </div>
+
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-label="Toggle theme"
+                className="flex size-9 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition hover:bg-muted"
+              >
+                {theme === "dark" ? (
+                  <Sun className="size-4" />
+                ) : (
+                  <Moon className="size-4" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void loadDashboard(true)}
+                disabled={refreshing}
+                aria-label="Refresh dashboard"
+                className="flex size-9 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition hover:bg-muted disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`size-4 ${refreshing ? "animate-spin" : ""}`}
+                />
+              </button>
 
               <Link
-                href="/inspections"
-                className={linkButtonClass}
+                href="/settings"
+                aria-label="Settings"
+                className="hidden size-9 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition hover:bg-muted sm:flex"
               >
-                <Upload className="size-4" />
-                New inspection
+                <Settings className="size-4" />
               </Link>
             </div>
+          </header>
 
-            {/* API ERROR */}
-            {apiError && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-                {apiError}
+          <div className="mx-auto max-w-[1600px] space-y-10 p-4 sm:p-7 lg:p-9">
+            {/* Hero */}
+            <section className="animate-fade-in relative overflow-hidden rounded-[28px] border border-primary/15 bg-gradient-to-br from-primary/[0.12] via-card to-card p-6 shadow-sm sm:p-8 lg:p-10">
+              <div className="pointer-events-none absolute -right-16 -top-24 size-72 rounded-full bg-primary/10 blur-3xl" />
+              <div className="pointer-events-none absolute bottom-[-100px] right-[25%] size-56 rounded-full bg-cyan-500/10 blur-3xl" />
 
-                <p className="mt-1 text-xs">
-                  Make sure the backend is running at {API_URL}.
-                </p>
-              </div>
-            )}
-
-            {/* INSPECTION SUMMARY CARDS */}
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-
-              <Card className="rounded-2xl border-slate-200 shadow-sm">
-                <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-3">
-                  <div>
-                    <CardDescription>Road inspections</CardDescription>
-
-                    <CardTitle className="mt-2 text-3xl font-semibold">
-                      {loading ? "—" : analytics.totalInspections}
-                    </CardTitle>
+              <div className="relative flex flex-col justify-between gap-7 lg:flex-row lg:items-end">
+                <div className="max-w-2xl">
+                  <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-background/70 px-3 py-1.5 text-[11px] font-semibold text-primary">
+                    <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
+                    ROAD OPERATIONS INTELLIGENCE
                   </div>
 
-                  <Camera className="size-5 text-slate-600" />
-                </CardHeader>
-
-                <CardContent>
-                  <p className="text-sm font-medium text-slate-600">
-                    Saved in database
-                  </p>
-
-                  <p className="mt-1 text-xs text-slate-500">
-                    Total image inspections recorded
-                  </p>
-                </CardContent>
-              </Card>
-
-              <Card className="rounded-2xl border-slate-200 shadow-sm">
-                <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-3">
-                  <div>
-                    <CardDescription>Damage detected</CardDescription>
-
-                    <CardTitle className="mt-2 text-3xl font-semibold">
-                      {loading ? "—" : analytics.totalDetections}
-                    </CardTitle>
-                  </div>
-
-                  <AlertTriangle className="size-5 text-slate-600" />
-                </CardHeader>
-
-                <CardContent>
-                  <p className="text-sm font-medium text-slate-600">
-                    YOLO detections
-                  </p>
-
-                  <p className="mt-1 text-xs text-slate-500">
-                    Total detected damage instances
-                  </p>
-                </CardContent>
-              </Card>
-
-              <Card className="rounded-2xl border-slate-200 shadow-sm">
-                <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-3">
-                  <div>
-                    <CardDescription>High priority</CardDescription>
-
-                    <CardTitle className="mt-2 text-3xl font-semibold">
-                      {loading ? "—" : analytics.highPriority}
-                    </CardTitle>
-                  </div>
-
-                  <ShieldCheck className="size-5 text-slate-600" />
-                </CardHeader>
-
-                <CardContent>
-                  <p className="text-sm font-medium text-red-600">
-                    Requires review
-                  </p>
-
-                  <p className="mt-1 text-xs text-slate-500">
-                    Exploratory priority estimates
-                  </p>
-                </CardContent>
-              </Card>
-
-            </div>
-
-            {/* ------------------------------------------------
-                MLFLOW MODEL MONITORING
-            ------------------------------------------------ */}
-
-            <div className="space-y-5">
-
-              <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-                <div>
-                  <p className="text-sm font-medium text-blue-700">
-                    YOLO26s · MLflow
-                  </p>
-
-                  <h2 className="mt-1 text-2xl font-semibold tracking-tight">
-                    Model inference monitoring
+                  <h2 className="text-3xl font-bold tracking-tight sm:text-4xl lg:text-[42px]">
+                    See the road ahead.
+                    <span className="block text-primary">
+                      Prioritize what matters.
+                    </span>
                   </h2>
 
-                  <p className="mt-1 text-sm text-slate-500">
-                    Runtime monitoring of saved inference runs.
+                  <p className="mt-4 max-w-xl text-sm leading-6 text-muted-foreground sm:text-base">
+                    A unified view of road damage detection, inspection activity
+                    and maintenance priority estimates.
+                  </p>
+
+                  <p className="mt-4 flex items-center gap-2 text-xs text-muted-foreground">
+                    <Clock3 className="size-3.5" />
+                    {lastUpdated
+                      ? `Updated ${lastUpdated.toLocaleTimeString()}`
+                      : "Waiting for dashboard data"}
                   </p>
                 </div>
 
-                <Badge variant="secondary">
-                  {monitoringLoading
-                    ? "Loading monitoring"
-                    : monitoring
-                      ? "Monitoring connected"
-                      : "Monitoring unavailable"}
-                </Badge>
+                <div className="flex flex-wrap gap-3">
+                  <Link
+                    href="/inspections"
+                    className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/20 transition hover:-translate-y-0.5 hover:shadow-xl"
+                  >
+                    <Upload className="size-4" />
+                    New inspection
+                    <ArrowUpRight className="size-4" />
+                  </Link>
+
+                  <Link
+                    href="/history"
+                    className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-background/80 px-4 py-3 text-sm font-semibold transition hover:bg-muted"
+                  >
+                    <History className="size-4" />
+                    View history
+                  </Link>
+                </div>
               </div>
+            </section>
+
+            {apiError && (
+              <div className="flex flex-col justify-between gap-3 rounded-2xl border border-rose-500/20 bg-rose-500/5 p-4 sm:flex-row sm:items-center">
+                <div className="flex items-start gap-3">
+                  <WifiOff className="mt-0.5 size-5 text-rose-500" />
+                  <div>
+                    <p className="text-sm font-semibold">
+                      Inspection API unavailable
+                    </p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {apiError}
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Backend: {API_URL}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => void loadDashboard(true)}
+                  className="rounded-xl border border-border bg-card px-4 py-2 text-sm font-semibold hover:bg-muted"
+                >
+                  Retry connection
+                </button>
+              </div>
+            )}
+
+            {/* KPI cards */}
+            <section className="space-y-4">
+              <SectionHeading
+                eyebrow="Live overview"
+                title="Operational summary"
+                description="Key indicators calculated from saved inspection records."
+              />
+
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <MetricCard
+                  title="Total inspections"
+                  value={inspections.length.toLocaleString()}
+                  description="Saved road image assessments"
+                  icon={Camera}
+                  tone="bg-blue-500/10 text-blue-600 dark:text-blue-400"
+                  loading={loading}
+                />
+                <MetricCard
+                  title="Damage detections"
+                  value={analytics.totalDetections.toLocaleString()}
+                  description="YOLO detected damage instances"
+                  icon={AlertTriangle}
+                  tone="bg-amber-500/10 text-amber-700 dark:text-amber-400"
+                  loading={loading}
+                />
+                <MetricCard
+                  title="High priority"
+                  value={analytics.high.toLocaleString()}
+                  description="Inspections requiring review"
+                  icon={ShieldCheck}
+                  tone="bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                  loading={loading}
+                />
+                <MetricCard
+                  title="Average inference"
+                  value={
+                    monitoring
+                      ? `${monitoring.average_inference_time_ms.toFixed(1)} ms`
+                      : "—"
+                  }
+                  description="Recorded MLflow latency"
+                  icon={Timer}
+                  tone="bg-violet-500/10 text-violet-600 dark:text-violet-400"
+                  loading={monitoringLoading}
+                />
+              </div>
+            </section>
+
+            {/* Priority and damage charts */}
+            <section className="space-y-4">
+              <SectionHeading
+                eyebrow="Maintenance intelligence"
+                title="Road condition analytics"
+                description="Explore the priority mix and detected damage categories."
+              />
+
+              <div className="grid gap-5 xl:grid-cols-[0.9fr_1.1fr]">
+                <Card className="dashboard-card">
+                  <CardHeader>
+                    <CardTitle>Priority distribution</CardTitle>
+                    <CardDescription>
+                      Inspection records grouped by estimated priority.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    {loading ? (
+                      <LoadingLines />
+                    ) : priorityChartData.length === 0 ? (
+                      <EmptyChart message="No priority records available" />
+                    ) : (
+                      <div className="grid items-center gap-5 sm:grid-cols-[1fr_1fr]">
+                        <div className="relative mx-auto h-[230px] w-full max-w-[260px]">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <PieChart>
+                              <Pie
+                                data={priorityChartData}
+                                dataKey="value"
+                                nameKey="name"
+                                innerRadius={67}
+                                outerRadius={96}
+                                paddingAngle={4}
+                                stroke="none"
+                                animationDuration={900}
+                              >
+                                {priorityChartData.map((item) => (
+                                  <Cell
+                                    key={item.name}
+                                    fill={PRIORITY_COLORS[item.name]}
+                                  />
+                                ))}
+                              </Pie>
+                              <Tooltip
+                                formatter={(value) => [
+                                  `${value} inspections`,
+                                  "Count",
+                                ]}
+                                contentStyle={{
+                                  borderRadius: 12,
+                                  border: "1px solid var(--border)",
+                                  background: "var(--popover)",
+                                  color: "var(--popover-foreground)",
+                                }}
+                              />
+                            </PieChart>
+                          </ResponsiveContainer>
+                          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                            <span className="text-3xl font-bold tabular-nums">
+                              {analytics.totalInspections}
+                            </span>
+                            <span className="text-xs text-muted-foreground">
+                              inspections
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-4">
+                          {[
+                            ["High", analytics.high],
+                            ["Medium", analytics.medium],
+                            ["Low", analytics.low],
+                          ].map(([label, value]) => (
+                            <div
+                              key={String(label)}
+                              className="flex items-center justify-between gap-3"
+                            >
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className="size-2.5 rounded-full"
+                                  style={{
+                                    backgroundColor:
+                                      PRIORITY_COLORS[String(label)],
+                                  }}
+                                />
+                                <span className="text-sm text-muted-foreground">
+                                  {label}
+                                </span>
+                              </div>
+                              <span className="text-sm font-bold tabular-nums">
+                                {value}
+                              </span>
+                            </div>
+                          ))}
+                          <Separator />
+                          <Link
+                            href="/priority-map"
+                            className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline"
+                          >
+                            View priority overview
+                            <ChevronRight className="size-4" />
+                          </Link>
+                        </div>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+
+                <Card className="dashboard-card">
+                  <CardHeader>
+                    <CardTitle>Damage category breakdown</CardTitle>
+                    <CardDescription>
+                      Saved detections by road damage class.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    {loading ? (
+                      <LoadingLines />
+                    ) : analytics.totalDetections === 0 ? (
+                      <EmptyChart message="No damage detections recorded" />
+                    ) : (
+                      <div className="h-[250px]">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <PieChart>
+                            <Pie
+                              data={damageChartData.filter(
+                                (item) => item.count > 0
+                              )}
+                              dataKey="count"
+                              nameKey="name"
+                              cx="50%"
+                              cy="50%"
+                              outerRadius={95}
+                              paddingAngle={3}
+                              stroke="none"
+                              animationDuration={1000}
+                            >
+                              {damageChartData
+                                .filter((item) => item.count > 0)
+                                .map((item) => (
+                                  <Cell key={item.name} fill={item.fill} />
+                                ))}
+                            </Pie>
+                            <Tooltip
+                              formatter={(value) => [
+                                `${value} detections`,
+                                "Count",
+                              ]}
+                              contentStyle={{
+                                borderRadius: 12,
+                                border: "1px solid var(--border)",
+                                background: "var(--popover)",
+                                color: "var(--popover-foreground)",
+                              }}
+                            />
+                          </PieChart>
+                        </ResponsiveContainer>
+                      </div>
+                    )}
+
+                    <div className="mt-3 grid grid-cols-2 gap-3">
+                      {damageChartData.map((item) => (
+                        <div
+                          key={item.name}
+                          className="flex min-w-0 items-center gap-2"
+                        >
+                          <span
+                            className="size-2.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: item.fill }}
+                          />
+                          <span className="truncate text-xs text-muted-foreground">
+                            {item.name}
+                          </span>
+                          <span className="ml-auto text-xs font-bold tabular-nums">
+                            {item.count}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+            </section>
+
+            {/* MLflow monitoring */}
+            <section id="monitoring" className="scroll-mt-24 space-y-5">
+              <SectionHeading
+                eyebrow="YOLO26s · MLFLOW"
+                title="Model performance"
+                description="Runtime metrics recorded by the inference monitoring experiment."
+                action={
+                  <Badge variant="outline" className="w-fit rounded-full px-3 py-1.5">
+                    {monitoringLoading
+                      ? "Loading"
+                      : monitoring
+                        ? "Monitoring connected"
+                        : "Unavailable"}
+                  </Badge>
+                }
+              />
 
               {monitoringError && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-                  <div className="flex items-center gap-2 font-medium">
-                    <AlertTriangle className="size-4" />
+                <div className="rounded-2xl border border-amber-500/20 bg-amber-500/5 p-4 text-sm">
+                  <p className="font-semibold">
                     MLflow monitoring unavailable
-                  </div>
-
-                  <p className="mt-1">{monitoringError}</p>
-
-                  <p className="mt-2 text-xs">
-                    Check the MLflow server on port 5000 and the FastAPI
-                    monitoring endpoint.
+                  </p>
+                  <p className="mt-1 text-muted-foreground">
+                    {monitoringError}
                   </p>
                 </div>
               )}
 
-              {/* MONITORING SUMMARY */}
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-
-                <Card className="rounded-2xl border-slate-200 shadow-sm">
-                  <CardContent className="p-5">
-                    <div className="flex items-center justify-between">
-                      <p className="text-sm text-slate-500">
-                        Total inference runs
-                      </p>
-
-                      <Activity className="size-5 text-slate-500" />
-                    </div>
-
-                    <p className="mt-3 text-3xl font-semibold">
-                      {monitoringLoading
-                        ? "—"
-                        : monitoring?.total_runs ?? 0}
-                    </p>
-
-                    <p className="mt-1 text-xs text-slate-500">
-                      Recorded MLflow runs
-                    </p>
-                  </CardContent>
-                </Card>
-
-                <Card className="rounded-2xl border-slate-200 shadow-sm">
-                  <CardContent className="p-5">
-                    <div className="flex items-center justify-between">
-                      <p className="text-sm text-slate-500">
-                        Successful runs
-                      </p>
-
-                      <CheckCircle2 className="size-5 text-emerald-600" />
-                    </div>
-
-                    <p className="mt-3 text-3xl font-semibold">
-                      {monitoringLoading
-                        ? "—"
-                        : monitoring?.successful_runs ?? 0}
-                    </p>
-
-                    <p className="mt-1 text-xs text-slate-500">
-                      MLflow runs marked FINISHED
-                    </p>
-                  </CardContent>
-                </Card>
-
-                <Card className="rounded-2xl border-slate-200 shadow-sm">
-                  <CardContent className="p-5">
-                    <div className="flex items-center justify-between">
-                      <p className="text-sm text-slate-500">
-                        Failed logging runs
-                      </p>
-
-                      <XCircle className="size-5 text-red-600" />
-                    </div>
-
-                    <p className="mt-3 text-3xl font-semibold">
-                      {monitoringLoading
-                        ? "—"
-                        : monitoring?.failed_runs ?? 0}
-                    </p>
-
-                    <p className="mt-1 text-xs text-slate-500">
-                      Historical MLflow failures
-                    </p>
-                  </CardContent>
-                </Card>
-
-                <Card className="rounded-2xl border-slate-200 shadow-sm">
-                  <CardContent className="p-5">
-                    <div className="flex items-center justify-between">
-                      <p className="text-sm text-slate-500">
-                        Average inference time
-                      </p>
-
-                      <Timer className="size-5 text-slate-500" />
-                    </div>
-
-                    <p className="mt-3 text-3xl font-semibold">
-                      {monitoringLoading
-                        ? "—"
-                        : `${formatNumber(
-                            monitoring?.average_inference_time_ms,
-                            2
-                          )} ms`}
-                    </p>
-
-                    <p className="mt-1 text-xs text-slate-500">
-                      Average recorded latency
-                    </p>
-                  </CardContent>
-                </Card>
-
+                <MetricCard
+                  title="Total inference runs"
+                  value={monitoring?.total_runs ?? 0}
+                  description="Recorded MLflow runs"
+                  icon={Activity}
+                  tone="bg-blue-500/10 text-blue-600 dark:text-blue-400"
+                  loading={monitoringLoading}
+                />
+                <MetricCard
+                  title="Successful runs"
+                  value={monitoring?.successful_runs ?? 0}
+                  description="Runs marked FINISHED"
+                  icon={CheckCircle2}
+                  tone="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                  loading={monitoringLoading}
+                />
+                <MetricCard
+                  title="Failed logging runs"
+                  value={monitoring?.failed_runs ?? 0}
+                  description="Historical MLflow failures"
+                  icon={XCircle}
+                  tone="bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                  loading={monitoringLoading}
+                />
+                <MetricCard
+                  title="Average confidence"
+                  value={
+                    monitoring
+                      ? `${(monitoring.average_confidence * 100).toFixed(1)}%`
+                      : "—"
+                  }
+                  description="Average recorded confidence"
+                  icon={Gauge}
+                  tone="bg-violet-500/10 text-violet-600 dark:text-violet-400"
+                  loading={monitoringLoading}
+                />
               </div>
 
-              {/* CLASS DISTRIBUTION AND PERFORMANCE */}
-              <div className="grid gap-6 xl:grid-cols-2">
-
-                <Card className="rounded-2xl border-slate-200 shadow-sm">
+              {/* Trend charts */}
+              <div className="grid gap-5 xl:grid-cols-2">
+                <Card className="dashboard-card">
                   <CardHeader>
-                    <CardTitle>MLflow damage-class distribution</CardTitle>
-
-                    <CardDescription>
-                      Detection counts recorded in successful inference runs.
-                    </CardDescription>
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <CardTitle>Inference latency</CardTitle>
+                        <CardDescription>
+                          Runtime trend across recent recorded runs.
+                        </CardDescription>
+                      </div>
+                      <div className="rounded-xl bg-blue-500/10 p-2 text-blue-600 dark:text-blue-400">
+                        <Timer className="size-4" />
+                      </div>
+                    </div>
                   </CardHeader>
-
-                  <CardContent className="space-y-5">
-                    {monitoringClasses.map((item) => (
-                      <DistributionBar
-                        key={item.name}
-                        label={item.name}
-                        count={
-                          monitoringLoading ? 0 : item.count
-                        }
-                        maxCount={maxMonitoringClassCount}
-                        colorClass={
-                          CLASS_COLORS[item.name] ?? "bg-blue-600"
-                        }
-                      />
-                    ))}
-
-                    {!monitoringLoading &&
-                      monitoring &&
-                      monitoring.total_detections === 0 && (
-                        <p className="text-xs text-slate-500">
-                          No detections have been recorded in MLflow yet.
-                        </p>
-                      )}
+                  <CardContent>
+                    {monitoringLoading ? (
+                      <LoadingLines />
+                    ) : latencyData.length === 0 ? (
+                      <EmptyChart message="No latency measurements available" />
+                    ) : (
+                      <div className="h-[280px] w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <AreaChart
+                            data={latencyData}
+                            margin={{ top: 12, right: 8, left: -18, bottom: 0 }}
+                          >
+                            <defs>
+                              <linearGradient
+                                id="latencyGradient"
+                                x1="0"
+                                y1="0"
+                                x2="0"
+                                y2="1"
+                              >
+                                <stop
+                                  offset="0%"
+                                  stopColor="#3b82f6"
+                                  stopOpacity={0.32}
+                                />
+                                <stop
+                                  offset="95%"
+                                  stopColor="#3b82f6"
+                                  stopOpacity={0.01}
+                                />
+                              </linearGradient>
+                            </defs>
+                            <CartesianGrid
+                              stroke="var(--border)"
+                              strokeDasharray="4 5"
+                              vertical={false}
+                            />
+                            <XAxis
+                              dataKey="name"
+                              tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                              tickLine={false}
+                              axisLine={false}
+                            />
+                            <YAxis
+                              tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                              tickLine={false}
+                              axisLine={false}
+                              width={48}
+                            />
+                            <Tooltip
+                              content={<ChartTooltip suffix=" ms" />}
+                              cursor={{ stroke: "var(--muted-foreground)", strokeDasharray: "4 4" }}
+                            />
+                            <Area
+                              type="monotone"
+                              dataKey="latency"
+                              stroke="#3b82f6"
+                              strokeWidth={2.5}
+                              fill="url(#latencyGradient)"
+                              activeDot={{
+                                r: 5,
+                                stroke: "var(--background)",
+                                strokeWidth: 2,
+                              }}
+                              dot={{ r: 3, fill: "#3b82f6" }}
+                              animationDuration={1000}
+                            />
+                          </AreaChart>
+                        </ResponsiveContainer>
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
 
-                <Card className="rounded-2xl border-slate-200 shadow-sm">
+                <Card className="dashboard-card">
                   <CardHeader>
-                    <CardTitle>Inference performance</CardTitle>
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <CardTitle>Detection confidence</CardTitle>
+                        <CardDescription>
+                          Mean confidence for runs containing detections.
+                        </CardDescription>
+                      </div>
+                      <div className="rounded-xl bg-emerald-500/10 p-2 text-emerald-600 dark:text-emerald-400">
+                        <TrendingUp className="size-4" />
+                      </div>
+                    </div>
+                  </CardHeader>
+                  <CardContent>
+                    {monitoringLoading ? (
+                      <LoadingLines />
+                    ) : confidenceData.length === 0 ? (
+                      <EmptyChart message="No confidence measurements available" />
+                    ) : (
+                      <div className="h-[280px] w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <AreaChart
+                            data={confidenceData}
+                            margin={{ top: 12, right: 8, left: -18, bottom: 0 }}
+                          >
+                            <defs>
+                              <linearGradient
+                                id="confidenceGradient"
+                                x1="0"
+                                y1="0"
+                                x2="0"
+                                y2="1"
+                              >
+                                <stop
+                                  offset="0%"
+                                  stopColor="#10b981"
+                                  stopOpacity={0.3}
+                                />
+                                <stop
+                                  offset="95%"
+                                  stopColor="#10b981"
+                                  stopOpacity={0.01}
+                                />
+                              </linearGradient>
+                            </defs>
+                            <CartesianGrid
+                              stroke="var(--border)"
+                              strokeDasharray="4 5"
+                              vertical={false}
+                            />
+                            <XAxis
+                              dataKey="name"
+                              tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                              tickLine={false}
+                              axisLine={false}
+                            />
+                            <YAxis
+                              domain={[0, 100]}
+                              tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                              tickLine={false}
+                              axisLine={false}
+                              width={48}
+                              tickFormatter={(value) => `${value}%`}
+                            />
+                            <Tooltip
+                              content={<ChartTooltip suffix="%" />}
+                              cursor={{ stroke: "var(--muted-foreground)", strokeDasharray: "4 4" }}
+                            />
+                            <Area
+                              type="monotone"
+                              dataKey="confidence"
+                              stroke="#10b981"
+                              strokeWidth={2.5}
+                              fill="url(#confidenceGradient)"
+                              activeDot={{
+                                r: 5,
+                                stroke: "var(--background)",
+                                strokeWidth: 2,
+                              }}
+                              dot={{ r: 3, fill: "#10b981" }}
+                              animationDuration={1000}
+                            />
+                          </AreaChart>
+                        </ResponsiveContainer>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              </div>
 
+              {/* MLflow damage distribution */}
+              <div className="grid gap-5 xl:grid-cols-[1.1fr_0.9fr]">
+                <Card className="dashboard-card">
+                  <CardHeader>
+                    <CardTitle>MLflow damage distribution</CardTitle>
                     <CardDescription>
-                      Runtime metrics collected by the monitoring experiment.
+                      Detection counts recorded in inference runs.
                     </CardDescription>
                   </CardHeader>
+                  <CardContent>
+                    {monitoringLoading ? (
+                      <LoadingLines />
+                    ) : (
+                      <div className="space-y-5">
+                        {monitoringClassData.map((item) => {
+                          const maximum = Math.max(
+                            1,
+                            ...monitoringClassData.map((i) => i.count)
+                          );
+                          const width = (item.count / maximum) * 100;
 
-                  <CardContent className="space-y-5">
-
-                    <div className="flex items-center justify-between rounded-xl bg-slate-50 p-4">
-                      <div>
-                        <p className="text-sm font-medium">
-                          Average confidence
-                        </p>
-
-                        <p className="mt-1 text-xs text-slate-500">
-                          Runs containing detections
-                        </p>
+                          return (
+                            <div key={item.name} className="space-y-2">
+                              <div className="flex items-center justify-between gap-3 text-sm">
+                                <span className="capitalize text-muted-foreground">
+                                  {item.name}
+                                </span>
+                                <span className="font-bold tabular-nums">
+                                  {item.count}
+                                </span>
+                              </div>
+                              <div className="h-2.5 overflow-hidden rounded-full bg-muted">
+                                <div
+                                  className="h-full rounded-full transition-all duration-700"
+                                  style={{
+                                    width: `${width}%`,
+                                    backgroundColor: item.fill,
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
+                    )}
+                  </CardContent>
+                </Card>
 
-                      <p className="text-2xl font-semibold tabular-nums">
-                        {monitoringLoading
-                          ? "—"
-                          : monitoring
-                            ? `${formatNumber(
-                                monitoring.average_confidence * 100,
-                                2
-                              )}%`
-                            : "—"}
-                      </p>
-                    </div>
-
-                    <div className="flex items-center justify-between rounded-xl bg-slate-50 p-4">
-                      <div>
-                        <p className="text-sm font-medium">
-                          Total detections
-                        </p>
-
-                        <p className="mt-1 text-xs text-slate-500">
-                          Logged by inference runs
-                        </p>
+                <Card className="dashboard-card">
+                  <CardHeader>
+                    <CardTitle>Runtime summary</CardTitle>
+                    <CardDescription>
+                      Aggregate measurements from MLflow.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    {[
+                      ["Total detections", monitoring?.total_detections ?? 0],
+                      ["Other run statuses", monitoring?.other_runs ?? 0],
+                      [
+                        "Average latency",
+                        monitoring
+                          ? `${monitoring.average_inference_time_ms.toFixed(1)} ms`
+                          : "—",
+                      ],
+                    ].map(([label, value]) => (
+                      <div
+                        key={String(label)}
+                        className="flex items-center justify-between rounded-xl bg-muted/60 p-4"
+                      >
+                        <span className="text-sm font-medium">{label}</span>
+                        <span className="text-xl font-bold tabular-nums">
+                          {monitoringLoading ? "—" : value}
+                        </span>
                       </div>
-
-                      <p className="text-2xl font-semibold tabular-nums">
-                        {monitoringLoading
-                          ? "—"
-                          : monitoring?.total_detections ?? 0}
-                      </p>
-                    </div>
-
-                    <div className="flex items-center justify-between rounded-xl bg-slate-50 p-4">
-                      <div>
-                        <p className="text-sm font-medium">
-                          Other run statuses
-                        </p>
-
-                        <p className="mt-1 text-xs text-slate-500">
-                          Neither FINISHED nor FAILED
-                        </p>
-                      </div>
-
-                      <p className="text-2xl font-semibold tabular-nums">
-                        {monitoringLoading
-                          ? "—"
-                          : monitoring?.other_runs ?? 0}
-                      </p>
-                    </div>
+                    ))}
 
                     <Separator />
 
-                    <p className="text-xs leading-5 text-slate-500">
-                      Confidence is the model's prediction confidence, not
-                      measured accuracy. Average confidence is calculated
-                      over runs containing detections and should not be
-                      interpreted as validation accuracy.
+                    <p className="text-xs leading-5 text-muted-foreground">
+                      Confidence is prediction confidence, not measured
+                      validation accuracy. Historical failed MLflow runs
+                      represent logging failures and do not necessarily
+                      indicate failed road inspections.
                     </p>
-
-                    <p className="text-xs leading-5 text-slate-500">
-                      Historical failed MLflow runs represent logging
-                      failures. They do not necessarily indicate failed
-                      road inspections.
-                    </p>
-
                   </CardContent>
                 </Card>
-
               </div>
 
-              {/* INFERENCE LATENCY TREND */}
-              <Card className="rounded-2xl border-slate-200 shadow-sm">
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <TrendingUp className="size-5" />
-                    Inference latency trend
-                  </CardTitle>
-
-                  <CardDescription>
-                    Recorded inference time in milliseconds, from older
-                    runs to newer runs.
-                  </CardDescription>
-                </CardHeader>
-
-                <CardContent>
-                  {monitoringLoading ? (
-                    <p className="py-8 text-center text-sm text-slate-500">
-                      Loading latency data...
-                    </p>
-                  ) : latencyRuns.length === 0 ? (
-                    <p className="py-8 text-center text-sm text-slate-500">
-                      No latency measurements are available.
-                    </p>
-                  ) : (
-                    <div className="space-y-3">
-                      {latencyRuns.map((run, index) => {
-                        const latency = run.inference_time_ms ?? 0;
-
-                        return (
-                          <div
-                            key={run.run_id}
-                            className="grid grid-cols-[90px_1fr_95px] items-center gap-3 text-xs"
-                          >
-                            <span className="truncate text-slate-500">
-                              {run.inspection_id
-                                ? `Inspection ${run.inspection_id}`
-                                : `Run ${index + 1}`}
-                            </span>
-
-                            <div className="h-3 overflow-hidden rounded-full bg-slate-100">
-                              <div
-                                className="h-full rounded-full bg-blue-600"
-                                style={{
-                                  width: `${Math.min(
-                                    100,
-                                    (latency / maxLatency) * 100
-                                  )}%`,
-                                }}
-                              />
-                            </div>
-
-                            <span className="text-right font-medium tabular-nums">
-                              {formatNumber(latency, 1)} ms
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-
-              {/* CONFIDENCE TREND */}
-              <Card className="rounded-2xl border-slate-200 shadow-sm">
-                <CardHeader>
-                  <CardTitle>Detection confidence trend</CardTitle>
-
-                  <CardDescription>
-                    Mean detection confidence per run, excluding runs with
-                    no detections.
-                  </CardDescription>
-                </CardHeader>
-
-                <CardContent>
-                  {monitoringLoading ? (
-                    <p className="py-8 text-center text-sm text-slate-500">
-                      Loading confidence data...
-                    </p>
-                  ) : confidenceRuns.length === 0 ? (
-                    <p className="py-8 text-center text-sm text-slate-500">
-                      No detection confidence measurements are available.
-                    </p>
-                  ) : (
-                    <div className="space-y-3">
-                      {confidenceRuns.map((run, index) => {
-                        const confidence = Math.max(
-                          0,
-                          Math.min(1, run.mean_confidence)
-                        );
-
-                        return (
-                          <div
-                            key={run.run_id}
-                            className="grid grid-cols-[90px_1fr_65px] items-center gap-3 text-xs"
-                          >
-                            <span className="truncate text-slate-500">
-                              {run.inspection_id
-                                ? `Inspection ${run.inspection_id}`
-                                : `Run ${index + 1}`}
-                            </span>
-
-                            <div className="h-3 overflow-hidden rounded-full bg-slate-100">
-                              <div
-                                className="h-full rounded-full bg-emerald-600"
-                                style={{
-                                  width: `${confidence * 100}%`,
-                                }}
-                              />
-                            </div>
-
-                            <span className="text-right font-medium tabular-nums">
-                              {(confidence * 100).toFixed(1)}%
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-
-              {/* RECENT MLFLOW RUNS */}
-              <Card className="rounded-2xl border-slate-200 shadow-sm">
+              {/* Recent runs */}
+              <Card className="dashboard-card">
                 <CardHeader>
                   <CardTitle>Recent inference runs</CardTitle>
-
                   <CardDescription>
-                    Latest records retrieved from the MLflow inference
-                    monitoring experiment.
+                    Latest records from your MLflow experiment.
                   </CardDescription>
                 </CardHeader>
-
                 <CardContent>
                   {monitoringLoading ? (
-                    <p className="py-8 text-center text-sm text-slate-500">
-                      Loading inference history...
-                    </p>
-                  ) : latestRuns.length === 0 ? (
-                    <p className="py-8 text-center text-sm text-slate-500">
-                      No MLflow inference runs have been recorded yet.
-                    </p>
+                    <LoadingLines />
+                  ) : !monitoringRuns.length ? (
+                    <EmptyChart message="No inference runs recorded yet" />
                   ) : (
-                    <div className="space-y-3">
-                      {latestRuns.map((run) => (
+                    <div className="space-y-2">
+                      {monitoringRuns.slice(0, 8).map((run) => (
                         <div
                           key={run.run_id}
-                          className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 p-4 sm:flex-row sm:items-center"
+                          className="flex flex-col justify-between gap-3 rounded-xl border border-border p-4 transition-colors hover:bg-muted/50 sm:flex-row sm:items-center"
                         >
                           <div className="min-w-0">
                             <p className="truncate text-sm font-semibold">
                               {run.run_name || "Inference run"}
                             </p>
-
-                            <p className="mt-1 text-xs text-slate-500">
+                            <p className="mt-1 text-xs text-muted-foreground">
                               {run.inspection_id
                                 ? `Inspection #${run.inspection_id}`
                                 : "Inspection ID unavailable"}
                             </p>
-
-                            <p className="mt-1 text-xs text-slate-500">
+                            <p className="mt-1 text-xs text-muted-foreground">
                               {formatDate(run.start_time)}
                             </p>
                           </div>
-
                           <div className="flex flex-wrap items-center gap-3">
-                            <span className="text-xs text-slate-500">
+                            <span className="text-xs text-muted-foreground">
                               {run.total_detections} detections
                             </span>
-
-                            <span className="text-xs text-slate-500">
-                              {run.inference_time_ms !== null
-                                ? `${formatNumber(
-                                    run.inference_time_ms,
-                                    1
-                                  )} ms`
-                                : "No latency"}
+                            <span className="text-xs text-muted-foreground">
+                              {run.inference_time_ms == null
+                                ? "No latency"
+                                : `${run.inference_time_ms.toFixed(1)} ms`}
                             </span>
-
                             <Badge
-                              className={statusClass(run.status)}
+                              variant="outline"
+                              className={`rounded-full ${statusStyle(run.status)}`}
                             >
                               {run.status}
                             </Badge>
@@ -1152,264 +1377,163 @@ export default function DashboardPage() {
                 </CardContent>
               </Card>
 
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-muted-foreground">
                 MLflow experiment:{" "}
                 {monitoring?.experiment_name ??
                   "RoadSight AI - Inference Monitoring"}
               </p>
+            </section>
 
-            </div>
+            {/* Recent inspections */}
+            <section className="space-y-4">
+              <SectionHeading
+                eyebrow="Latest activity"
+                title="Recent inspections"
+                description="Open an inspection to view its saved results and details."
+                action={
+                  <Link
+                    href="/history"
+                    className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline"
+                  >
+                    All history <ChevronRight className="size-4" />
+                  </Link>
+                }
+              />
 
-            {/* ------------------------------------------------
-                EXISTING INSPECTION ANALYTICS
-            ------------------------------------------------ */}
-
-            <div className="grid gap-6 xl:grid-cols-2">
-
-              <Card className="rounded-2xl border-slate-200 shadow-sm">
-                <CardHeader>
-                  <CardTitle>Damage-class distribution</CardTitle>
-
-                  <CardDescription>
-                    Total detected instances by damage category.
-                  </CardDescription>
-                </CardHeader>
-
-                <CardContent className="space-y-5">
-                  {DAMAGE_CLASSES.map((className) => (
-                    <DistributionBar
-                      key={className}
-                      label={className}
-                      count={
-                        loading ? 0 : analytics.classCounts[className]
-                      }
-                      maxCount={maxDamageCount}
-                      colorClass="bg-blue-600"
-                    />
-                  ))}
-
-                  {!loading && analytics.totalDetections === 0 && (
-                    <p className="pt-2 text-xs text-slate-500">
-                      No damage detections have been recorded yet.
-                    </p>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card className="rounded-2xl border-slate-200 shadow-sm">
-                <CardHeader>
-                  <CardTitle>Priority distribution</CardTitle>
-
-                  <CardDescription>
-                    Inspections grouped by model priority estimate.
-                  </CardDescription>
-                </CardHeader>
-
-                <CardContent className="space-y-5">
-                  <DistributionBar
-                    label="High"
-                    count={loading ? 0 : analytics.highPriority}
-                    maxCount={maxPriorityCount}
-                    colorClass="bg-red-500"
-                  />
-
-                  <DistributionBar
-                    label="Medium"
-                    count={loading ? 0 : analytics.mediumPriority}
-                    maxCount={maxPriorityCount}
-                    colorClass="bg-amber-500"
-                  />
-
-                  <DistributionBar
-                    label="Low"
-                    count={loading ? 0 : analytics.lowPriority}
-                    maxCount={maxPriorityCount}
-                    colorClass="bg-emerald-500"
-                  />
-
-                  <Separator />
-
-                  <p className="text-xs leading-5 text-slate-500">
-                    Priority values are exploratory model estimates and
-                    should be reviewed by maintenance personnel.
-                  </p>
-                </CardContent>
-              </Card>
-
-            </div>
-
-            {/* INSPECTION INSIGHTS AND RECENT RECORDS */}
-            <div className="grid gap-6 xl:grid-cols-[1fr_1.5fr]">
-
-              <Card className="rounded-2xl border-slate-200 shadow-sm">
-                <CardHeader>
-                  <CardTitle>Inspection insights</CardTitle>
-
-                  <CardDescription>
-                    Summary of saved inspection results.
-                  </CardDescription>
-                </CardHeader>
-
-                <CardContent className="space-y-4">
-
-                  <div className="rounded-xl bg-blue-50 p-4">
-                    <p className="text-xs font-medium text-blue-700">
-                      Most detected damage
-                    </p>
-
-                    <p className="mt-2 text-lg font-semibold capitalize text-slate-900">
-                      {loading
-                        ? "Loading..."
-                        : analytics.mostCommonClass}
-                    </p>
-
-                    <p className="mt-1 text-sm text-slate-600">
-                      {loading ? "—" : analytics.mostCommonCount} detections
-                    </p>
-                  </div>
-
-                  <div className="flex items-center justify-between rounded-xl bg-slate-50 p-4">
-                    <div>
-                      <p className="text-sm font-medium">
-                        Average detections per inspection
-                      </p>
-
-                      <p className="mt-1 text-xs text-slate-500">
-                        Across saved records
-                      </p>
-                    </div>
-
-                    <p className="text-xl font-semibold tabular-nums">
-                      {loading || analytics.totalInspections === 0
-                        ? "0.0"
-                        : (
-                            analytics.totalDetections /
-                            analytics.totalInspections
-                          ).toFixed(1)}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center justify-between rounded-xl bg-slate-50 p-4">
-                    <div>
-                      <p className="text-sm font-medium">
-                        Inspections with detections
-                      </p>
-
-                      <p className="mt-1 text-xs text-slate-500">
-                        At least one detected defect
-                      </p>
-                    </div>
-
-                    <p className="text-xl font-semibold tabular-nums">
-                      {loading
-                        ? "—"
-                        : inspections.filter(
-                            (inspection) =>
-                              (inspection.detection_count ?? 0) > 0
-                          ).length}
-                    </p>
-                  </div>
-
-                </CardContent>
-              </Card>
-
-              {/* RECENT INSPECTIONS */}
-              <Card className="rounded-2xl border-slate-200 shadow-sm">
-                <CardHeader>
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <CardTitle>Recent inspections</CardTitle>
-
-                      <CardDescription>
-                        Latest saved road assessment activity.
-                      </CardDescription>
-                    </div>
-
-                    <Link
-                      href="/history"
-                      className={outlineLinkClass}
-                    >
-                      View history
-                    </Link>
-                  </div>
-                </CardHeader>
-
-                <CardContent>
+              <Card className="dashboard-card">
+                <CardContent className="p-3 sm:p-5">
                   {loading ? (
-                    <p className="py-8 text-center text-sm text-slate-500">
-                      Loading inspection records...
-                    </p>
-                  ) : recentInspections.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center">
-                      <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-xl bg-slate-100">
-                        <Camera className="size-5 text-slate-500" />
-                      </div>
-
-                      <p className="font-medium">
+                    <LoadingLines />
+                  ) : inspections.length === 0 ? (
+                    <div className="py-10 text-center">
+                      <Camera className="mx-auto size-8 text-muted-foreground" />
+                      <p className="mt-3 font-semibold">
                         No inspections recorded yet
                       </p>
-
-                      <p className="mt-1 text-sm text-slate-500">
+                      <p className="mt-1 text-sm text-muted-foreground">
                         Upload a road image to create your first inspection.
                       </p>
-
                       <Link
                         href="/inspections"
-                        className={`${linkButtonClass} mt-4`}
+                        className="mt-4 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground"
                       >
+                        <Upload className="size-4" />
                         Start inspection
                       </Link>
                     </div>
                   ) : (
-                    <div className="space-y-3">
-                      {recentInspections.map((inspection) => (
+                    <div className="space-y-1">
+                      {inspections.slice(0, 6).map((item) => (
                         <Link
-                          key={inspection.id}
-                          href={`/history/${inspection.id}`}
-                          className="flex items-center gap-3 rounded-xl border border-slate-200 p-3 transition hover:bg-slate-50"
+                          key={item.id}
+                          href={`/history/${item.id}`}
+                          className="group flex items-center gap-3 rounded-xl p-3 transition-all duration-200 hover:translate-x-1 hover:bg-muted/70"
                         >
-                          <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-slate-100">
-                            <Camera className="size-4 text-slate-600" />
+                          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                            <Camera className="size-4" />
                           </div>
-
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-medium">
-                              {inspection.filename}
+                            <p className="truncate text-sm font-semibold">
+                              {item.filename}
                             </p>
-
-                            <p className="mt-1 text-xs text-slate-500">
-                              {formatDate(inspection.created_at)}
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              {formatDate(item.created_at)}
                             </p>
-
-                            <p className="mt-1 flex items-center gap-1 text-xs text-slate-500">
-                              <Clock className="size-3" />
-                              {inspection.detection_count ?? 0} detections
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              {item.detection_count ?? 0} detections
                             </p>
                           </div>
-
                           <Badge
-                            className={priorityClass(inspection.priority)}
+                            variant="outline"
+                            className={`rounded-full ${priorityStyle(item.priority)}`}
                           >
-                            {inspection.priority ?? "Unknown"}
+                            {item.priority ?? "Unknown"}
                           </Badge>
-
-                          <ChevronRight className="size-4 shrink-0 text-slate-400" />
+                          <ChevronRight className="size-4 text-muted-foreground transition group-hover:translate-x-1" />
                         </Link>
                       ))}
                     </div>
                   )}
                 </CardContent>
               </Card>
+            </section>
 
-            </div>
-
-            <p className="text-center text-xs text-slate-400">
-              RoadSight AI · Computer vision for smarter road maintenance
-            </p>
-
+            <footer className="flex flex-col justify-between gap-2 border-t border-border pt-5 text-xs text-muted-foreground sm:flex-row">
+              <span>
+                RoadSight AI · Computer vision for smarter road maintenance
+              </span>
+              <span>YOLO26s · Random Forest · MLflow</span>
+            </footer>
           </div>
         </section>
       </div>
+
+      {/* Mobile navigation */}
+      {mobileMenu && (
+        <div className="fixed inset-0 z-50 md:hidden">
+          <button
+            type="button"
+            aria-label="Close menu overlay"
+            onClick={() => setMobileMenu(false)}
+            className="absolute inset-0 bg-black/55 backdrop-blur-sm"
+          />
+          <aside className="animate-slide-in-right absolute inset-y-0 left-0 flex w-[min(84vw,320px)] flex-col bg-sidebar p-5 text-sidebar-foreground shadow-2xl">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="flex size-10 items-center justify-center overflow-hidden rounded-xl bg-sidebar-primary">
+                  <Image
+                    src="/Assets/wmremove-transformed.png"
+                    alt="RoadSight AI logo"
+                    width={40}
+                    height={40}
+                    className="size-full object-cover mix-blend-screen"
+                  />
+                </div>
+                <div>
+                  <p className="font-bold">RoadSight AI</p>
+                  <p className="text-xs text-sidebar-foreground/55">
+                    Road intelligence
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileMenu(false)}
+                aria-label="Close navigation"
+                className="rounded-lg p-2 hover:bg-sidebar-accent"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
+
+            <p className="mb-3 mt-9 px-3 text-[10px] font-bold uppercase tracking-widest text-sidebar-foreground/45">
+              Workspace
+            </p>
+
+            <nav className="space-y-1">
+              {NAVIGATION.map((item, index) => {
+                const Icon = item.icon;
+
+                return (
+                  <Link
+                    key={item.label}
+                    href={item.href}
+                    onClick={() => setMobileMenu(false)}
+                    className={`flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium ${
+                      index === 0
+                        ? "bg-sidebar-primary text-sidebar-primary-foreground"
+                        : "text-sidebar-foreground/70 hover:bg-sidebar-accent"
+                    }`}
+                  >
+                    <Icon className="size-4" />
+                    {item.label}
+                  </Link>
+                );
+              })}
+            </nav>
+          </aside>
+        </div>
+      )}
     </main>
   );
 }

@@ -1,3 +1,4 @@
+
 import json
 import sqlite3
 from datetime import datetime, timezone
@@ -29,7 +30,9 @@ def init_db():
                 image_path TEXT,
                 priority TEXT,
                 priority_confidence REAL,
-                priority_probabilities_json TEXT
+                priority_probabilities_json TEXT,
+                latitude REAL,
+                longitude REAL
             )
             """
         )
@@ -46,6 +49,8 @@ def init_db():
             "priority": "TEXT",
             "priority_confidence": "REAL",
             "priority_probabilities_json": "TEXT",
+            "latitude": "REAL",
+            "longitude": "REAL",
         }
 
         for column_name, column_type in migrations.items():
@@ -65,8 +70,24 @@ def save_inspection(
     priority=None,
     priority_confidence=None,
     priority_probabilities=None,
+    latitude=None,
+    longitude=None,
 ):
-    """Save a completed detection and priority prediction."""
+    """Save a completed detection, priority prediction and optional GPS location."""
+
+    if (latitude is None) != (longitude is None):
+        raise ValueError("Latitude and longitude must be provided together.")
+
+    if latitude is not None:
+        latitude = float(latitude)
+        longitude = float(longitude)
+
+        if not (-90 <= latitude <= 90):
+            raise ValueError("Latitude must be between -90 and 90.")
+
+        if not (-180 <= longitude <= 180):
+            raise ValueError("Longitude must be between -180 and 180.")
+
     created_at = datetime.now(timezone.utc).isoformat()
 
     probabilities_json = (
@@ -88,9 +109,11 @@ def save_inspection(
                 image_path,
                 priority,
                 priority_confidence,
-                priority_probabilities_json
+                priority_probabilities_json,
+                latitude,
+                longitude
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 filename,
@@ -103,6 +126,8 @@ def save_inspection(
                 priority,
                 priority_confidence,
                 probabilities_json,
+                latitude,
+                longitude,
             ),
         )
 
@@ -114,11 +139,13 @@ def save_inspection(
         "priority": priority,
         "priority_confidence": priority_confidence,
         "priority_probabilities": priority_probabilities,
+        "latitude": latitude,
+        "longitude": longitude,
     }
 
 
-def list_inspections(limit=50):
-    """Return recent inspection summaries."""
+def list_inspections(limit=500):
+    """Return recent inspection summaries, including optional GPS coordinates."""
     with get_connection() as connection:
         rows = connection.execute(
             """
@@ -130,7 +157,9 @@ def list_inspections(limit=50):
                 image_height,
                 detection_count,
                 priority,
-                priority_confidence
+                priority_confidence,
+                latitude,
+                longitude
             FROM inspections
             ORDER BY id DESC
             LIMIT ?
@@ -142,7 +171,7 @@ def list_inspections(limit=50):
 
 
 def get_inspection(inspection_id):
-    """Return one inspection with detections and priority probabilities."""
+    """Return one inspection with detections, probabilities and GPS coordinates."""
     with get_connection() as connection:
         row = connection.execute(
             """

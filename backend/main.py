@@ -1,17 +1,19 @@
 
 import io
 import logging
+import os
+import threading
 import time
 import uuid
 from pathlib import Path
 
 import joblib
 import numpy as np
-import pandas as pd
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from PIL import Image, UnidentifiedImageError
+from starlette.concurrency import run_in_threadpool
 from ultralytics import YOLO
 
 from backend.database import (
@@ -25,7 +27,6 @@ from backend.mlflow_monitoring import (
     log_inference_run,
     get_inference_monitoring_summary,
 )
-
 
 # ---------------------------------------------------------
 # APPLICATION CONFIGURATION
@@ -85,10 +86,20 @@ app = FastAPI(
         "Road damage detection and exploratory "
         "maintenance-priority estimation"
     ),
-    version="1.1.0",
+    version="1.2.0",
 )
 
 app.include_router(complaints_router)
+
+allowed_origins = {
+    "http://localhost:3000",
+    "http://localhost:3001",
+}
+allowed_origins.update(
+    origin.strip().rstrip("/")
+    for origin in os.getenv("ROADSIGHT_FRONTEND_ORIGINS", "").split(",")
+    if origin.strip()
+)
 
 
 @app.on_event("startup")
@@ -98,10 +109,7 @@ def startup_event():
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://localhost:3001",
-    ],
+    allow_origins=sorted(allowed_origins),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -124,6 +132,18 @@ if not PRIORITY_MODEL_PATH.exists():
 
 yolo_model = YOLO(str(YOLO_MODEL_PATH))
 priority_model = joblib.load(PRIORITY_MODEL_PATH)
+yolo_inference_lock = threading.Lock()
+
+
+def run_yolo_inference(image):
+    """Run the shared YOLO predictor safely outside the event loop."""
+    with yolo_inference_lock:
+        return yolo_model.predict(
+            source=image,
+            imgsz=640,
+            conf=0.25,
+            verbose=False,
+        )
 
 
 # ---------------------------------------------------------
@@ -173,7 +193,7 @@ def create_priority_features(detections):
 
 
 def predict_priority(detections):
-    """Return the RF priority, confidence, and class probabilities."""
+    """Return RF priority, confidence and class probabilities."""
 
     feature_dict = create_priority_features(detections)
 
@@ -182,12 +202,8 @@ def predict_priority(detections):
         for name in PRIORITY_FEATURE_NAMES
     ]
 
-    # Use a DataFrame with the original training feature names.
-    # This matches the SimpleImputer fitted during training
-    # and avoids sklearn feature-name warnings.
-    feature_array = pd.DataFrame(
+    feature_array = np.asarray(
         [feature_values],
-        columns=PRIORITY_FEATURE_NAMES,
         dtype=float,
     )
 
@@ -226,6 +242,44 @@ def predict_priority(detections):
 
 
 # ---------------------------------------------------------
+# GPS VALIDATION
+# ---------------------------------------------------------
+
+def validate_coordinates(latitude, longitude):
+    """
+    Validate optional GPS coordinates.
+
+    Both coordinates must be provided together.
+    Coordinates are optional for inspections.
+    """
+
+    if (latitude is None) != (longitude is None):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Latitude and longitude must be provided together."
+            ),
+        )
+
+    if latitude is None:
+        return None, None
+
+    if not (-90 <= latitude <= 90):
+        raise HTTPException(
+            status_code=400,
+            detail="Latitude must be between -90 and 90.",
+        )
+
+    if not (-180 <= longitude <= 180):
+        raise HTTPException(
+            status_code=400,
+            detail="Longitude must be between -180 and 180.",
+        )
+
+    return float(latitude), float(longitude)
+
+
+# ---------------------------------------------------------
 # BASIC API ENDPOINTS
 # ---------------------------------------------------------
 
@@ -249,12 +303,18 @@ def health():
 
 
 # ---------------------------------------------------------
-# ROAD DAMAGE PREDICTION + MLFLOW MONITORING
+# ROAD DAMAGE PREDICTION + GPS + MLFLOW
 # ---------------------------------------------------------
 
 @app.post("/predict")
-async def predict(file: UploadFile = File(...)):
+async def predict(
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    latitude: float | None = Form(default=None),
+    longitude: float | None = Form(default=None),
+):
 
+    # Validate uploaded file type.
     if (
         not file.content_type
         or not file.content_type.startswith("image/")
@@ -263,6 +323,12 @@ async def predict(file: UploadFile = File(...)):
             status_code=400,
             detail="Please upload an image file.",
         )
+
+    # Validate optional GPS coordinates.
+    latitude, longitude = validate_coordinates(
+        latitude,
+        longitude,
+    )
 
     contents = await file.read()
 
@@ -283,16 +349,20 @@ async def predict(file: UploadFile = File(...)):
             detail="The uploaded file is not a valid image.",
         )
 
-    # Measure only YOLO inference time.
-    # Image upload, database saving and MLflow logging are excluded.
+    # -----------------------------------------------------
+    # YOLO26s INFERENCE
+    # -----------------------------------------------------
+
     inference_start = time.perf_counter()
 
-    results = yolo_model.predict(
-        source=image,
-        imgsz=640,
-        conf=0.25,
-        verbose=False,
-    )
+    try:
+        results = await run_in_threadpool(run_yolo_inference, image)
+    except Exception as error:
+        logger.exception("YOLO inference failed for %s", file.filename)
+        raise HTTPException(
+            status_code=500,
+            detail="The road damage model could not analyze this image. Check the backend log for details.",
+        ) from error
 
     inference_time_ms = (
         time.perf_counter() - inference_start
@@ -326,10 +396,26 @@ async def predict(file: UploadFile = File(...)):
                 }
             )
 
-    # Existing Random Forest priority prediction.
-    priority_result = predict_priority(detections)
+    # -----------------------------------------------------
+    # RANDOM FOREST PRIORITY PREDICTION
+    # -----------------------------------------------------
 
-    # Existing image storage.
+    try:
+        priority_result = await run_in_threadpool(
+            predict_priority,
+            detections,
+        )
+    except Exception as error:
+        logger.exception("Priority prediction failed for %s", file.filename)
+        raise HTTPException(
+            status_code=500,
+            detail="Road damage was detected, but maintenance priority estimation failed.",
+        ) from error
+
+    # -----------------------------------------------------
+    # SAVE INSPECTION IMAGE
+    # -----------------------------------------------------
+
     stored_filename = f"{uuid.uuid4().hex}.jpg"
     stored_image_path = UPLOAD_DIR / stored_filename
 
@@ -343,7 +429,10 @@ async def predict(file: UploadFile = File(...)):
         PROJECT_ROOT
     ).as_posix()
 
-    # Existing SQLite inspection saving.
+    # -----------------------------------------------------
+    # SAVE INSPECTION + GPS COORDINATES IN SQLITE
+    # -----------------------------------------------------
+
     saved_inspection = save_inspection(
         filename=file.filename or "uploaded_image",
         image_width=image.width,
@@ -357,42 +446,26 @@ async def predict(file: UploadFile = File(...)):
         priority_probabilities=priority_result[
             "priority_probabilities"
         ],
+        latitude=latitude,
+        longitude=longitude,
     )
 
-    # New MLflow inference monitoring.
-    # This is deliberately isolated so monitoring failures
-    # cannot interrupt the successful prediction response.
-    try:
-        mlflow_run_id = log_inference_run(
-            inspection_id=saved_inspection["id"],
-            image_width=image.width,
-            image_height=image.height,
-            detections=detections,
-            inference_time_ms=inference_time_ms,
-        )
+    # Monitoring is optional. Schedule it after sending the successful
+    # inspection response so an unavailable MLflow server cannot leave the
+    # upload button spinning or block dashboard/history API requests.
+    background_tasks.add_task(
+        log_inference_run,
+        inspection_id=saved_inspection["id"],
+        image_width=image.width,
+        image_height=image.height,
+        detections=detections,
+        inference_time_ms=inference_time_ms,
+    )
 
-        if mlflow_run_id:
-            logger.info(
-                "Inference recorded in MLflow. "
-                "Inspection ID=%s, Run ID=%s",
-                saved_inspection["id"],
-                mlflow_run_id,
-            )
-        else:
-            logger.warning(
-                "Inspection %s was saved, but MLflow "
-                "monitoring did not complete.",
-                saved_inspection["id"],
-            )
+    # -----------------------------------------------------
+    # API RESPONSE
+    # -----------------------------------------------------
 
-    except Exception:
-        # Final safety boundary: never fail a prediction because
-        # optional monitoring could not be completed.
-        logger.exception(
-            "Unexpected inference-monitoring error."
-        )
-
-    # Existing API response structure is preserved.
     return {
         "id": saved_inspection["id"],
         "created_at": saved_inspection["created_at"],
@@ -411,6 +484,8 @@ async def predict(file: UploadFile = File(...)):
         "priority_features": priority_result[
             "priority_features"
         ],
+        "latitude": latitude,
+        "longitude": longitude,
     }
 
 
@@ -420,9 +495,7 @@ async def predict(file: UploadFile = File(...)):
 
 @app.get("/monitoring/inference")
 def inference_monitoring():
-    """
-    Return inference monitoring statistics from MLflow.
-    """
+    """Return inference monitoring statistics from MLflow."""
 
     try:
         return get_inference_monitoring_summary()
@@ -434,7 +507,9 @@ def inference_monitoring():
 
         raise HTTPException(
             status_code=503,
-            detail=f"MLflow monitoring is unavailable: {str(error)}",
+            detail=(
+                f"MLflow monitoring is unavailable: {str(error)}"
+            ),
         ) from error
 
 
@@ -444,6 +519,13 @@ def inference_monitoring():
 
 @app.get("/inspections")
 def inspection_history():
+    """
+    Return recent inspection summaries.
+
+    Latitude and longitude are included when available.
+    Existing records without GPS coordinates remain valid.
+    """
+
     return list_inspections()
 
 

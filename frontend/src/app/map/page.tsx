@@ -3,6 +3,7 @@
 
 import "leaflet/dist/leaflet.css";
 
+import type L from "leaflet";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -27,7 +28,9 @@ type DemoLocation = {
   lng: number;
 };
 
-const API_URL = "http://localhost:8000";
+const API_URL = (
+  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
+).replace(/\/+$/, "");
 
 const DEMO_LOCATIONS: DemoLocation[] = [
   { name: "Kasaragod", district: "Kasaragod", lat: 12.4996, lng: 74.9869 },
@@ -91,8 +94,8 @@ function formatDate(value?: string) {
 
 export default function PriorityMapPage() {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<any>(null);
-  const markerLayerRef = useRef<any>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const markerLayerRef = useRef<L.LayerGroup | null>(null);
 
   const [inspections, setInspections] = useState<Inspection[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -145,7 +148,58 @@ export default function PriorityMapPage() {
   }
 
   useEffect(() => {
-    loadInspections();
+    let cancelled = false;
+
+    async function fetchInitialInspections() {
+      try {
+        const response = await fetch(`${API_URL}/inspections`);
+
+        if (!response.ok) {
+          throw new Error("Could not load inspection history.");
+        }
+
+        const data = await response.json();
+
+        const records: Inspection[] = Array.isArray(data)
+          ? data
+          : Array.isArray(data.inspections)
+            ? data.inspections
+            : [];
+
+        if (!cancelled) {
+          setInspections(records);
+
+          if (records.length > 0) {
+            setSelectedId((current) =>
+              current !== null &&
+              records.some((item) => item.id === current)
+                ? current
+                : records[0].id
+            );
+          } else {
+            setSelectedId(null);
+          }
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Unexpected error while loading inspections."
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    void fetchInitialInspections();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Initialize the Leaflet map and CARTO Voyager raster basemap.
@@ -260,11 +314,13 @@ export default function PriorityMapPage() {
     async function updateMarkers() {
       const L = await import("leaflet");
 
-      if (!active || !markerLayerRef.current) {
+      const layerGroup = markerLayerRef.current;
+
+      if (!active || !layerGroup) {
         return;
       }
 
-      markerLayerRef.current.clearLayers();
+      layerGroup.clearLayers();
 
       mappedInspections.forEach((inspection) => {
         const location = inspection.demoLocation;
@@ -340,7 +396,7 @@ export default function PriorityMapPage() {
           setSelectedId(inspection.id);
         });
 
-        marker.addTo(markerLayerRef.current);
+        marker.addTo(layerGroup);
       });
     }
 

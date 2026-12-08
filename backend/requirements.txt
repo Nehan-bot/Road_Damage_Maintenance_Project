@@ -2,4 +2,10 @@ fastapi
 uvicorn[standard]
 python-multipart
 pillow
-ultralytics
+numpy
+joblib
+scikit-learn
+torch
+transformers
+mlflow
+ultralytics==8.4.212

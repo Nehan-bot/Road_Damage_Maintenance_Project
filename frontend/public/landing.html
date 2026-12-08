@@ -1,0 +1,405 @@
+<!DOCTYPE html><html lang="en" class="scroll-smooth"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RoadSight AI — Autonomous Road Damage Detection &amp; Automated Escalation</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#818CF8',
+        'on-primary': '#0B0F19',
+        'primary-container': '#4F46E5',
+        'on-primary-container': '#FFFFFF',
+        'indigo-glow': '#6366F1',
+        'secondary': '#94A3B8',
+        'on-secondary': '#0B0F19',
+        'secondary-container': '#1E293B',
+        'on-secondary-container': '#E2E8F0',
+        'background': '#0B0F19',
+        'on-background': '#F9FAFB',
+        'surface': '#0B0F19',
+        'surface-container-lowest': '#070A12',
+        'surface-container-low': '#111827',
+        'surface-container': '#111827',
+        'surface-container-high': '#182235',
+        'surface-container-highest': '#1F2937',
+        'on-surface': '#F9FAFB',
+        'on-surface-variant': '#9CA3AF',
+        'outline': '#4B5563',
+        'outline-variant': '#1F2937',
+        'success': '#34D399',
+        'on-success': '#022C22',
+        'success-container': '#064E3B',
+        'on-success-container': '#6EE7B7',
+        'warning': '#FBBF24',
+        'on-warning': '#1F1300',
+        'warning-container': '#451A03',
+        'on-warning-container': '#FDE68A',
+        'error': '#F87171',
+        'on-error': '#0B0F19',
+        'error-container': '#7F1D1D',
+        'on-error-container': '#FECACA',
+        'shadow': '#000000',
+        'scrim': '#030712',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Geist"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"Space Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['48px', { lineHeight: '56px', letterSpacing: '-1px', fontWeight: '700' }],
+        'display-lg-mobile': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'title-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.6px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;family=Inter:wght@400;500;600;700&amp;family=Space+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- Top Navigation Bar -->
+  <header class="sticky top-0 z-30 bg-surface-container/80 backdrop-blur-md border-b border-outline-variant">
+    <div class="max-w-7xl mx-auto px-6 h-16 grid grid-cols-3 items-center gap-4">
+      <nav aria-label="Primary" class="hidden md:flex items-center gap-6 justify-self-start">
+        <a href="#why-road-safety" onclick="setActiveNav(this)" class="nav-link font-label text-label-lg text-on-surface-variant hover:text-on-surface whitespace-nowrap transition-colors duration-state-change">Why road safety</a>
+        <a href="#how-it-works" onclick="setActiveNav(this)" class="nav-link font-label text-label-lg text-on-surface-variant hover:text-on-surface whitespace-nowrap transition-colors duration-state-change">How it works</a>
+        <a href="#features" onclick="setActiveNav(this)" class="nav-link font-label text-label-lg text-on-surface-variant hover:text-on-surface whitespace-nowrap transition-colors duration-state-change">Features</a>
+      </nav>
+
+      <div class="flex items-center gap-3 justify-self-center col-start-2">
+        <img src="/Assets/wmremove-transformed.png" alt="RoadSight AI logo" class="w-9 h-9 rounded object-cover border border-primary/40 mix-blend-screen">
+        <div class="flex items-center gap-2.5">
+          <span class="font-headline text-title-lg text-on-surface tracking-tight">RoadSight AI</span>
+          <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-primary-container/20 border border-primary/30 font-label text-label-sm text-primary">
+            <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+            <span data-design-text-token="label-sm">CV v4.2</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3 justify-self-end">
+        <a href="/dashboard" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded bg-primary-container text-on-primary-container font-label text-label-lg border border-primary transition-colors duration-state-change ease-state-change hover:bg-indigo-glow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <span data-design-text-token="label-lg">Get started</span>
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_forward</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1">
+    <!-- Hero Section with Aerial Highway Network Backdrop -->
+    <section class="relative overflow-hidden border-b border-outline-variant">
+      <div class="absolute inset-0 z-0">
+        <img src="/Assets/screen.jpeg" alt="Aerial drone view of a metropolitan city highway network at twilight" class="w-full h-full object-cover opacity-50">
+        <div class="absolute inset-0 bg-gradient-to-b from-surface/80 via-surface/60 to-surface"></div>
+      </div>
+
+      <div class="relative z-10 max-w-7xl mx-auto px-6 py-20 lg:py-24">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          <!-- RoadSight AI Official Emblem Logo (Left Side, Transparent on Page Background) -->
+          <div class="lg:col-span-5 flex items-center justify-center lg:justify-start">
+            <img src="/Assets/wmremove-transformed.png" alt="RoadSight AI emblem" class="h-auto w-full max-w-[300px] rounded-2xl object-contain mix-blend-screen">
+          </div>
+
+          <!-- RoadSight AI Content & CTAs (Right Side) -->
+          <div class="lg:col-span-7 flex flex-col gap-6">
+            <div class="inline-flex items-center gap-2 self-start px-3 py-1.5 rounded-full bg-surface-container/80 backdrop-blur-md border border-outline-variant">
+              <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+              <span class="font-label text-label-sm text-on-surface uppercase tracking-wider">AI Detection Engine: Active • Municipal Grid Connected</span>
+            </div>
+
+            <h1 class="font-display text-display-lg-mobile lg:text-display-lg text-on-surface text-balance">
+              RoadSight AI
+              <span class="block font-headline text-headline-md lg:text-headline-lg text-on-surface mt-2">
+                A Road Damage Detection and Intelligent Maintenance Prioritization System
+              </span>
+            </h1>
+
+            <p class="font-body text-title-lg text-on-surface-variant max-w-prose text-pretty">
+              Transform municipal dashcam, drone, and citizen feeds into geo-tagged pavement intelligence. RoadSight AI segments surface distress in real time and dispatches prioritized work orders to Public Works crews automatically.
+            </p>
+
+            <div class="flex flex-wrap items-center gap-4 pt-2">
+              <a href="/dashboard" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded bg-primary-container text-on-primary-container font-label text-label-lg border border-primary transition-colors duration-state-change ease-state-change hover:bg-indigo-glow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                <span class="material-symbols-outlined text-title-lg" aria-hidden="true">rocket_launch</span>
+                <span data-design-text-token="label-lg">Get started</span>
+              </a>
+
+              <a href="/priority-map" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded bg-surface-container text-on-surface font-label text-label-lg border border-outline-variant transition-colors duration-state-change ease-state-change hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                <span class="material-symbols-outlined text-title-lg text-primary" aria-hidden="true">map</span>
+                <span data-design-text-token="label-lg">View Live Damage Heatmap</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Why Road Safety Section -->
+    <section id="why-road-safety" class="max-w-7xl mx-auto px-6 py-16 border-b border-outline-variant scroll-mt-16">
+      <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
+        <div>
+          <p class="font-label text-label-sm text-error uppercase tracking-wider mb-2">Why Road Safety</p>
+          <h2 class="font-headline text-headline-lg text-on-surface">Unchecked Pavement Decay Is a Public Safety Risk</h2>
+        </div>
+        <p class="font-body text-body-md text-on-surface-variant max-w-md">
+          Delayed manual inspections leave critical road hazards unreported for weeks, increasing collision severity and municipal repair costs.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
+        <article class="h-full bg-surface-container border border-outline-variant rounded-md p-6 flex flex-col gap-3">
+          <div class="w-10 h-10 rounded bg-error-container/60 border border-error/40 flex items-center justify-center text-error">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">car_crash</span>
+          </div>
+          <h3 class="font-title text-title-lg text-on-surface">Prevent Secondary Collisions</h3>
+          <p class="font-body text-body-md text-on-surface-variant">
+            Deep potholes and sudden edge drop-offs force abrupt lane swerves and cause tire blowouts, especially at highway speeds and in low-visibility rain.
+          </p>
+        </article>
+
+        <article class="h-full bg-surface-container border border-outline-variant rounded-md p-6 flex flex-col gap-3">
+          <div class="w-10 h-10 rounded bg-warning-container/60 border border-warning/40 flex items-center justify-center text-warning">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">directions_bike</span>
+          </div>
+          <h3 class="font-title text-title-lg text-on-surface">Protect Vulnerable Road Users</h3>
+          <p class="font-body text-body-md text-on-surface-variant">
+            Cyclists, motorcyclists, and school-zone crosswalks face disproportionate injury risk from unflagged longitudinal cracks and shoulder subsidence.
+          </p>
+        </article>
+
+        <article class="h-full bg-surface-container border border-outline-variant rounded-md p-6 flex flex-col gap-3">
+          <div class="w-10 h-10 rounded bg-success-container/60 border border-success/40 flex items-center justify-center text-success">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">savings</span>
+          </div>
+          <h3 class="font-title text-title-lg text-on-surface">Cut Hazard-to-Repair Time</h3>
+          <p class="font-body text-body-md text-on-surface-variant">
+            Automated triage compresses detection-to-dispatch from weeks to minutes, preventing minor surface fissures from escalating into costly full-lane rebuilds.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <!-- How It Works Section -->
+    <section id="how-it-works" class="max-w-7xl mx-auto px-6 py-16 border-b border-outline-variant scroll-mt-16">
+      <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
+        <div>
+          <p class="font-label text-label-sm text-primary uppercase tracking-wider mb-2">How It Works</p>
+          <h2 class="font-headline text-headline-lg text-on-surface">From Fleet Camera Frame to Dispatched Crew in Seconds</h2>
+        </div>
+        <p class="font-body text-body-md text-on-surface-variant max-w-md">
+          A four-stage autonomous pipeline turns raw municipal video and 311 text reports into prioritized Public Works orders.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 items-stretch">
+        <article class="h-full bg-surface-container border border-outline-variant rounded-md p-5 flex flex-col gap-3">
+          <div class="flex items-center justify-between">
+            <span class="font-mono text-mono-sm text-primary">STEP 01</span>
+            <span class="material-symbols-outlined text-primary text-title-lg" aria-hidden="true">videocam</span>
+          </div>
+          <h3 class="font-title text-title-md text-on-surface">Capture &amp; Ingest</h3>
+          <p class="font-body text-body-sm text-on-surface-variant">
+            Ingest frames from municipal transit dashcams, inspection drones, or manual text + geo-location fallback submissions.
+          </p>
+        </article>
+
+        <article class="h-full bg-surface-container border border-outline-variant rounded-md p-5 flex flex-col gap-3">
+          <div class="flex items-center justify-between">
+            <span class="font-mono text-mono-sm text-primary">STEP 02</span>
+            <span class="material-symbols-outlined text-primary text-title-lg" aria-hidden="true">model_training</span>
+          </div>
+          <h3 class="font-title text-title-md text-on-surface">CV Segmentation &amp; Scoring</h3>
+          <p class="font-body text-body-sm text-on-surface-variant">
+            Computer vision models isolate potholes, alligator cracking, and subsidence, assigning Critical, Moderate, or Low severity.
+          </p>
+        </article>
+
+        <article class="h-full bg-surface-container border border-outline-variant rounded-md p-5 flex flex-col gap-3">
+          <div class="flex items-center justify-between">
+            <span class="font-mono text-mono-sm text-primary">STEP 03</span>
+            <span class="material-symbols-outlined text-primary text-title-lg" aria-hidden="true">my_location</span>
+          </div>
+          <h3 class="font-title text-title-md text-on-surface">Spatial Geo-Tagging</h3>
+          <p class="font-body text-body-sm text-on-surface-variant">
+            Every anomaly is pinned to exact GPS coordinates and street intersections on the live municipal Priority Geo-Map.
+          </p>
+        </article>
+
+        <article class="h-full bg-surface-container border border-outline-variant rounded-md p-5 flex flex-col gap-3">
+          <div class="flex items-center justify-between">
+            <span class="font-mono text-mono-sm text-primary">STEP 04</span>
+            <span class="material-symbols-outlined text-primary text-title-lg" aria-hidden="true">send</span>
+          </div>
+          <h3 class="font-title text-title-md text-on-surface">Automated Dispatch</h3>
+          <p class="font-body text-body-sm text-on-surface-variant">
+            Critical hazards route directly to Public Works crews while lower-tier cracks queue into scheduled resurfacing batches.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <!-- Features Section -->
+    <section id="features" class="max-w-7xl mx-auto px-6 py-16 scroll-mt-16">
+      <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
+        <div>
+          <p class="font-label text-label-sm text-primary uppercase tracking-wider mb-2">Core Inspection Pipeline</p>
+          <h2 class="font-headline text-headline-lg text-on-surface">End-to-End Municipal Infrastructure Intelligence</h2>
+        </div>
+        <p class="font-body text-body-md text-on-surface-variant max-w-md">
+          Built for city engineers and public works dispatchers requiring high-precision detection and zero-lag escalation.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
+        <!-- Feature 1 -->
+        <a href="/inspections" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="h-full bg-surface-container border border-outline-variant rounded-md p-6 flex flex-col justify-between gap-4 transition-colors duration-state-change ease-state-change hover:border-primary hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <div class="flex flex-col gap-4">
+            <div class="w-11 h-11 rounded bg-primary-container/20 border border-primary/30 flex items-center justify-center text-primary">
+              <span class="material-symbols-outlined text-headline-md" aria-hidden="true">center_focus_strong</span>
+            </div>
+            <div>
+              <h3 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface mb-1.5">Real-Time Computer Vision Segmentation</h3>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant">
+                Pixel-accurate bounding boxes and mask overlays classify potholes, alligator cracking, and edge spalling at 30 FPS.
+              </p>
+            </div>
+          </div>
+          <span class="inline-flex items-center gap-1 font-label text-label-sm text-primary">
+            <span>Inspect Live Feed</span>
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">chevron_right</span>
+          </span>
+        </a>
+
+        <!-- Feature 2 -->
+        <a href="/priority-map" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="h-full bg-surface-container border border-outline-variant rounded-md p-6 flex flex-col justify-between gap-4 transition-colors duration-state-change ease-state-change hover:border-primary hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <div class="flex flex-col gap-4">
+            <div class="w-11 h-11 rounded bg-primary-container/20 border border-primary/30 flex items-center justify-center text-primary">
+              <span class="material-symbols-outlined text-headline-md" aria-hidden="true">pin_drop</span>
+            </div>
+            <div>
+              <h3 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface mb-1.5">Spatial Geo-tagging</h3>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant">
+                Every detected anomaly is automatically anchored to sub-meter GPS coordinates, street intersections, and highway kilometer markers.
+              </p>
+            </div>
+          </div>
+          <span class="inline-flex items-center gap-1 font-label text-label-sm text-primary">
+            <span>Open Priority Map</span>
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">chevron_right</span>
+          </span>
+        </a>
+
+        <!-- Feature 3 -->
+        <a href="/history" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="h-full bg-surface-container border border-outline-variant rounded-md p-6 flex flex-col justify-between gap-4 transition-colors duration-state-change ease-state-change hover:border-primary hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <div class="flex flex-col gap-4">
+            <div class="w-11 h-11 rounded bg-error-container/60 border border-error/40 flex items-center justify-center text-error">
+              <span class="material-symbols-outlined text-headline-md" aria-hidden="true">local_shipping</span>
+            </div>
+            <div>
+              <h3 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface mb-1.5">Severity-Based Authority Dispatch</h3>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant">
+                Critical depth-4+ potholes trigger immediate Public Works work orders while moderate cracks queue for batch resurfacing.
+              </p>
+            </div>
+          </div>
+          <span class="inline-flex items-center gap-1 font-label text-label-sm text-primary">
+            <span>View Dispatch Log</span>
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">chevron_right</span>
+          </span>
+        </a>
+
+        <!-- Feature 4 -->
+        <a href="/complaints" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="h-full bg-surface-container border border-outline-variant rounded-md p-6 flex flex-col justify-between gap-4 transition-colors duration-state-change ease-state-change hover:border-primary hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <div class="flex flex-col gap-4">
+            <div class="w-11 h-11 rounded bg-warning-container/60 border border-warning/40 flex items-center justify-center text-warning">
+              <span class="material-symbols-outlined text-headline-md" aria-hidden="true">edit_location_alt</span>
+            </div>
+            <div>
+              <h3 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface mb-1.5">Manual Text &amp; Location Fallback</h3>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant">
+                Field crews and 311 operators can log street addresses, severity tiers, and incident notes whenever camera feeds are unavailable.
+              </p>
+            </div>
+          </div>
+          <span class="inline-flex items-center gap-1 font-label text-label-sm text-primary">
+            <span>Submit Text Report</span>
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">chevron_right</span>
+          </span>
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="border-t border-outline-variant bg-surface-container-low">
+    <div class="max-w-7xl mx-auto px-6 py-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+      <p class="font-body text-body-sm text-on-surface-variant">RoadSight AI Municipal Infrastructure Platform • Department of Public Works</p>
+      <p class="font-mono text-mono-sm text-on-surface-variant">SYS-STATUS: OPERATIONAL</p>
+    </div>
+  </footer>
+
+  <script>
+    function setActiveNav(activeLink) {
+      document.querySelectorAll('.nav-link').forEach((link) => {
+        link.classList.remove('text-primary');
+        link.classList.add('text-on-surface-variant');
+      });
+      activeLink.classList.remove('text-on-surface-variant');
+      activeLink.classList.add('text-primary');
+    }
+  </script>
+
+</body></html>

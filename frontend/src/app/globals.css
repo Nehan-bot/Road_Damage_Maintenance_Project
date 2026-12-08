@@ -1,130 +1,803 @@
+
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
 
+/* =====================================================
+   ROAD SIGHT AI — DESIGN SYSTEM
+===================================================== */
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-sans);
-  --font-mono: var(--font-geist-mono);
-  --font-heading: var(--font-sans);
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
-  --color-ring: var(--ring);
-  --color-input: var(--input);
-  --color-border: var(--border);
-  --color-destructive: var(--destructive);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-accent: var(--accent);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-muted: var(--muted);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-secondary: var(--secondary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-primary: var(--primary);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-popover: var(--popover);
-  --color-card-foreground: var(--card-foreground);
+
+  --font-sans: Arial, Helvetica, sans-serif;
+  --font-mono: "Cascadia Code", Consolas, monospace;
+  --font-heading: Arial, Helvetica, sans-serif;
+
   --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.4);
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
 }
+
+/* =====================================================
+   LIGHT THEME
+===================================================== */
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  color-scheme: light;
+
+  --background: #f5f7fb;
+  --foreground: #172033;
+
+  --card: #ffffff;
+  --card-foreground: #172033;
+
+  --popover: #ffffff;
+  --popover-foreground: #172033;
+
+  --primary: #315bea;
+  --primary-foreground: #ffffff;
+
+  --secondary: #edf1f8;
+  --secondary-foreground: #26334d;
+
+  --muted: #eef2f8;
+  --muted-foreground: #718096;
+
+  --accent: #eaf0ff;
+  --accent-foreground: #315bea;
+
+  --destructive: #dc4545;
+
+  --border: #e4e9f2;
+  --input: #e1e7f0;
+  --ring: #7894f4;
+
+  --chart-1: #4169e1;
+  --chart-2: #12a99a;
+  --chart-3: #e8a23b;
+  --chart-4: #a16ce0;
+  --chart-5: #e05b64;
+
+  --sidebar: #111c35;
+  --sidebar-foreground: #dbe5fa;
+  --sidebar-primary: #6689ff;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #1d2b4b;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #273653;
+  --sidebar-ring: #6689ff;
+
+  --radius: 0.9rem;
+
+  --surface-elevated: #ffffff;
+  --surface-soft: #f0f4fa;
+  --surface-hover: #f5f7fc;
+
+  --shadow-card:
+    0 2px 8px rgba(26, 42, 75, 0.035),
+    0 12px 30px rgba(26, 42, 75, 0.035);
+
+  --shadow-hover:
+    0 8px 20px rgba(36, 62, 110, 0.07),
+    0 20px 42px rgba(36, 62, 110, 0.07);
 }
 
+/* =====================================================
+   DARK THEME
+===================================================== */
+
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  color-scheme: dark;
+
+  --background: #0b1120;
+  --foreground: #e8eefb;
+
+  --card: #131e32;
+  --card-foreground: #e8eefb;
+
+  --popover: #17243b;
+  --popover-foreground: #e8eefb;
+
+  --primary: #7294ff;
+  --primary-foreground: #0b1120;
+
+  --secondary: #1d2b43;
+  --secondary-foreground: #e3ebfb;
+
+  --muted: #1b2940;
+  --muted-foreground: #9aaac4;
+
+  --accent: #1d3158;
+  --accent-foreground: #9db5ff;
+
+  --destructive: #f07171;
+
+  --border: #263650;
+  --input: #2b3b57;
+  --ring: #7294ff;
+
+  --chart-1: #7294ff;
+  --chart-2: #2cc9b8;
+  --chart-3: #f2bd62;
+  --chart-4: #bd91ff;
+  --chart-5: #ff858b;
+
+  --sidebar: #080e1b;
+  --sidebar-foreground: #c9d5ed;
+  --sidebar-primary: #7294ff;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #17243a;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #202e45;
+  --sidebar-ring: #7294ff;
+
+  --surface-elevated: #17243a;
+  --surface-soft: #111c30;
+  --surface-hover: #1b2a43;
+
+  --shadow-card:
+    0 2px 10px rgba(0, 0, 0, 0.12),
+    0 12px 30px rgba(0, 0, 0, 0.12);
+
+  --shadow-hover:
+    0 8px 24px rgba(0, 0, 0, 0.22),
+    0 20px 45px rgba(0, 0, 0, 0.2);
 }
+
+/* =====================================================
+   BASE STYLES
+===================================================== */
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
-  body {
-    @apply bg-background text-foreground;
-  }
+
   html {
-    @apply font-sans;
+    min-height: 100%;
+    font-family: var(--font-geist-sans), Arial, sans-serif;
+    scroll-behavior: smooth;
+    scrollbar-gutter: stable;
   }
+
+  body {
+    min-height: 100vh;
+    @apply bg-background text-foreground;
+    font-family: var(--font-geist-sans), Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition:
+      background-color 250ms ease,
+      color 250ms ease;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a {
+    touch-action: manipulation;
+  }
+
+  ::selection {
+    background: rgba(49, 91, 234, 0.2);
+    color: inherit;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+  }
+}
+
+/* =====================================================
+   SCROLLBAR
+===================================================== */
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #aab6c9 transparent;
+}
+
+.dark * {
+  scrollbar-color: #425575 transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #aab6c9;
+  border-radius: 20px;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: #425575;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #7186a8;
+}
+
+/* =====================================================
+   ROAD SIGHT AI — REUSABLE SURFACES
+===================================================== */
+
+.dashboard-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 1.1rem;
+  box-shadow: var(--shadow-card);
+  transition:
+    transform 220ms ease,
+    box-shadow 220ms ease,
+    border-color 220ms ease,
+    background-color 250ms ease;
+}
+
+.dashboard-card:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-hover);
+}
+
+.dashboard-surface {
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+}
+
+.dashboard-muted {
+  background: var(--surface-soft);
+}
+
+.interactive-card {
+  transition:
+    transform 220ms ease,
+    box-shadow 220ms ease,
+    border-color 220ms ease;
+}
+
+.interactive-card:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-hover);
+  border-color: var(--ring);
+}
+
+.interactive-button {
+  transition:
+    transform 180ms ease,
+    box-shadow 180ms ease,
+    filter 180ms ease,
+    background-color 180ms ease;
+}
+
+.interactive-button:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.04);
+}
+
+.interactive-button:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.icon-container {
+  transition:
+    transform 220ms ease,
+    background-color 220ms ease;
+}
+
+.interactive-card:hover .icon-container {
+  transform: scale(1.08) rotate(-4deg);
+}
+
+/* =====================================================
+   ANIMATIONS
+===================================================== */
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slide-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes pulse-soft {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+.animate-fade-in {
+  animation: fade-in 450ms ease both;
+}
+
+.animate-slide-up {
+  animation: slide-up 550ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.animate-slide-in-right {
+  animation: slide-in-right 450ms ease both;
+}
+
+.animate-scale-in {
+  animation: scale-in 350ms ease both;
+}
+
+.animate-pulse-soft {
+  animation: pulse-soft 2s ease-in-out infinite;
+}
+
+.animate-float {
+  animation: float 4s ease-in-out infinite;
+}
+
+.animation-delay-100 {
+  animation-delay: 100ms;
+}
+
+.animation-delay-200 {
+  animation-delay: 200ms;
+}
+
+.animation-delay-300 {
+  animation-delay: 300ms;
+}
+
+.animation-delay-400 {
+  animation-delay: 400ms;
+}
+
+/* =====================================================
+   LOADING SKELETON
+===================================================== */
+
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--muted) 25%,
+    var(--surface-hover) 50%,
+    var(--muted) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.6s ease-in-out infinite;
+  border-radius: 0.6rem;
+}
+
+/* =====================================================
+   CHART AND PROGRESS ANIMATIONS
+===================================================== */
+
+.chart-bar {
+  transform-origin: left center;
+  transition:
+    width 700ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 250ms ease;
+}
+
+.chart-bar:hover {
+  opacity: 0.82;
+}
+
+.progress-track {
+  background: var(--muted);
+  overflow: hidden;
+  border-radius: 999px;
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  transition: width 700ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+/* =====================================================
+   STATUS INDICATORS
+===================================================== */
+
+.status-indicator {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.status-indicator::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 15%, transparent);
+}
+
+.status-online {
+  color: #16a36b;
+}
+
+.status-warning {
+  color: #d99425;
+}
+
+.status-offline {
+  color: #dc4545;
+}
+
+/* =====================================================
+   RESPONSIVE HELPERS
+===================================================== */
+
+.page-container {
+  width: 100%;
+  max-width: 1600px;
+  margin-inline: auto;
+  padding-inline: clamp(1rem, 3vw, 2.5rem);
+}
+
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1.1rem;
+}
+
+@media (max-width: 1100px) {
+  .dashboard-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .dashboard-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* =====================================================
+   ACCESSIBILITY
+===================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+/* RoadSight AI interactive map styling */
+
+.roadsight-leaflet-map {
+  background: var(--background);
+  font-family: inherit;
+  z-index: 0;
+}
+
+.roadsight-map-marker {
+  background: transparent !important;
+  border: 0 !important;
+}
+
+.roadsight-leaflet-map .leaflet-control-zoom {
+  border: 1px solid var(--border) !important;
+  border-radius: 12px !important;
+  overflow: hidden;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12) !important;
+}
+
+.roadsight-leaflet-map .leaflet-control-zoom a {
+  background: var(--card);
+  color: var(--foreground);
+  border-color: var(--border);
+}
+
+.roadsight-leaflet-map .leaflet-popup-content-wrapper,
+.roadsight-leaflet-map .leaflet-popup-tip {
+  background: white;
+  color: #0f172a;
+}
+
+.roadsight-leaflet-map .leaflet-popup-content {
+  margin: 12px;
+}
+
+.roadsight-leaflet-map .leaflet-popup-close-button {
+  color: #64748b !important;
+}
+
+.dark .roadsight-leaflet-map .leaflet-control-attribution {
+  background: rgba(15, 23, 42, 0.85);
+  color: #cbd5e1;
+}
+
+.dark .roadsight-leaflet-map .leaflet-control-attribution a {
+  color: #93c5fd;
+}
+/* RoadSight AI marker clusters */
+
+.roadsight-cluster-marker {
+  background: transparent !important;
+  border: none !important;
+}
+
+.roadsight-cluster-inner {
+  width: 46px;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 3px solid rgba(255, 255, 255, 0.95);
+  border-radius: 50%;
+  background: linear-gradient(135deg, #4169e1, #755cf5);
+  color: white;
+  font-size: 13px;
+  font-weight: 800;
+  box-shadow: 0 5px 18px rgba(37, 99, 235, 0.35);
+  transition: transform 180ms ease, box-shadow 180ms ease;
+}
+
+.roadsight-cluster-inner:hover {
+  transform: scale(1.1);
+  box-shadow: 0 7px 22px rgba(37, 99, 235, 0.45);
+}
+
+.roadsight-map-marker {
+  background: transparent !important;
+  border: none !important;
+}
+
+.roadsight-leaflet-map {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+}
+
+.roadsight-leaflet-map .leaflet-control-zoom {
+  border: 1px solid var(--border) !important;
+  border-radius: 10px !important;
+  overflow: hidden;
+}
+
+.roadsight-leaflet-map .leaflet-control-zoom a {
+  background: var(--card);
+  color: var(--foreground);
+  border-color: var(--border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .roadsight-cluster-inner {
+    transition: none;
+  }
+}
+
+
+/* RoadSight AI custom marker clusters */
+
+.roadsight-cluster-marker {
+  background: transparent !important;
+  border: none !important;
+}
+
+.roadsight-cluster-inner {
+  width: 46px;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 3px solid rgba(255, 255, 255, 0.95);
+  border-radius: 50%;
+  background: linear-gradient(135deg, #4169e1, #755cf5);
+  color: white;
+  font-size: 13px;
+  font-weight: 800;
+  box-shadow: 0 5px 18px rgba(37, 99, 235, 0.35);
+  transition: transform 180ms ease, box-shadow 180ms ease;
+}
+
+.roadsight-cluster-inner:hover {
+  transform: scale(1.1);
+  box-shadow: 0 7px 22px rgba(37, 99, 235, 0.45);
+}
+
+.roadsight-map-marker {
+  background: transparent !important;
+  border: none !important;
+}
+
+.roadsight-leaflet-map {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+}
+
+.roadsight-leaflet-map .leaflet-control-zoom {
+  border: 1px solid var(--border) !important;
+  border-radius: 10px !important;
+  overflow: hidden;
+}
+
+.roadsight-leaflet-map .leaflet-control-zoom a {
+  background: var(--card);
+  color: var(--foreground);
+  border-color: var(--border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .roadsight-cluster-inner {
+    transition: none;
+  }
+}
+.roadsight-cluster-marker {
+  background: transparent !important;
+  border: none !important;
+}
+
+.roadsight-cluster-inner {
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 3px solid white;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #4169e1, #755cf5);
+  color: white;
+  font-size: 13px;
+  font-weight: 800;
+  box-shadow: 0 5px 18px rgba(37, 99, 235, 0.35);
+}
+
+.roadsight-map-marker {
+  background: transparent !important;
+  border: none !important;
+}
+
+.roadsight-leaflet-map {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+}
+/* RoadSight AI theme consistency */
+
+:root {
+  color-scheme: light;
+}
+
+.dark {
+  color-scheme: dark;
+}
+
+html {
+  min-height: 100%;
+}
+
+body {
+  min-height: 100vh;
+  background: var(--background);
+  color: var(--foreground);
 }
