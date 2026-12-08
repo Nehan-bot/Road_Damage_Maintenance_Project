@@ -1,38 +1,41 @@
-
-FROM python:3.12-slim
-
+# CPU deployment images. Model weights and runtime data are mounted at runtime.
+FROM python:3.12-slim AS backend
 WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/app
+RUN apt-get update && apt-get install -y --no-install-recommends libglib2.0-0 libgl1 libgomp1 && rm -rf /var/lib/apt/lists/*
+COPY backend/requirements.txt ./backend/requirements.txt
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.14.1 && \
+    pip install --no-cache-dir -r backend/requirements.txt
+COPY backend ./backend
+RUN mkdir -p /data/uploads /models/experiments /models/nlp
+EXPOSE 8000
+CMD ["sh", "-c", "alembic -c backend/migrations/alembic.ini upgrade head && uvicorn backend.main:app --host 0.0.0.0 --port 8000"]
 
-ENV PYTHONDONTWRITEBYTECODE=1
-ENV PYTHONUNBUFFERED=1
+FROM python:3.12-slim AS tracking
+WORKDIR /mlflow
+RUN pip install --no-cache-dir mlflow==3.18.0
+EXPOSE 5000
+CMD ["mlflow", "server", "--host", "0.0.0.0", "--port", "5000", "--backend-store-uri", "sqlite:////mlflow/mlflow.db", "--default-artifact-root", "file:///mlflow/artifacts"]
 
-# System libraries needed by OpenCV and scientific Python packages
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    libglib2.0-0 \
-    libgl1 \
-    libgomp1 \
-    && rm -rf /var/lib/apt/lists/*
+FROM node:22-alpine AS web-deps
+WORKDIR /app
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
 
-# Install CPU-only PyTorch to avoid requiring an NVIDIA GPU in the container
-RUN pip install --no-cache-dir \
-    --index-url https://download.pytorch.org/whl/cpu \
-    torch torchvision
+FROM node:22-alpine AS web-build
+WORKDIR /app
+ENV NEXT_TELEMETRY_DISABLED=1
+ARG NEXT_PUBLIC_MAP_TILE_URL=https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png
+ENV NEXT_PUBLIC_MAP_TILE_URL=${NEXT_PUBLIC_MAP_TILE_URL}
+COPY --from=web-deps /app/node_modules ./node_modules
+COPY frontend/ ./
+RUN npm run build
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-
-# Application code and supporting modules
-COPY app/ ./app/
-COPY database/ ./database/
-COPY src/ ./src/
-
-# Trained model files from your local project
-COPY experiments/yolo_final/yolo26s_640_final/weights/best.pt \
-     ./experiments/yolo_final/yolo26s_640_final/weights/best.pt
-
-COPY experiments/random_forest/random_forest_priority.joblib \
-     ./experiments/random_forest/random_forest_priority.joblib
-
-EXPOSE 8501
-
-CMD ["python", "-m", "streamlit", "run", "app/streamlit_app.py", "--server.address=0.0.0.0", "--server.port=8501"]
+FROM node:22-alpine AS web
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
+COPY --from=web-build /app/public ./public
+COPY --from=web-build /app/.next/standalone ./
+COPY --from=web-build /app/.next/static ./.next/static
+EXPOSE 3000
+CMD ["node", "server.js"]

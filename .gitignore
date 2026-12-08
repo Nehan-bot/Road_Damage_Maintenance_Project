@@ -24,6 +24,7 @@ mlflow.db
 mlartifacts/
 
 backend/inspection_history.db
+backend/inspection_history.db*
 
 backend/uploads/
 backend/inspection_history.db

@@ -9,3 +9,4 @@ pillow
 nltk
 streamlit
 ultralytics==8.4.212
+mlflow==3.18.0

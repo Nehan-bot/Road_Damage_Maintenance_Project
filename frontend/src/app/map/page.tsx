@@ -28,9 +28,7 @@ type DemoLocation = {
   lng: number;
 };
 
-const API_URL = (
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
-).replace(/\/+$/, "");
+const API_URL = "/api/backend";
 
 const DEMO_LOCATIONS: DemoLocation[] = [
   { name: "Kasaragod", district: "Kasaragod", lat: 12.4996, lng: 74.9869 },
@@ -217,26 +215,17 @@ export default function PriorityMapPage() {
         return;
       }
 
-      const apiKey = process.env.NEXT_PUBLIC_CARTO_API_KEY;
-
-      if (!apiKey) {
-        setError(
-          "CARTO API key is missing. Add NEXT_PUBLIC_CARTO_API_KEY to frontend/.env.local and restart Next.js."
-        );
-      }
-
       const map = L.map(mapContainerRef.current, {
         zoomControl: true,
         scrollWheelZoom: true,
       }).setView([10.25, 76.25], 7);
 
-      const tileUrl = apiKey
-        ? `https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png?key=${encodeURIComponent(apiKey)}`
-        : "https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png";
+      const tileUrl = process.env.NEXT_PUBLIC_MAP_TILE_URL
+        || "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
 
       L.tileLayer(tileUrl, {
         attribution:
-          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
         maxZoom: 20,
         tileSize: 256,
       }).addTo(map);

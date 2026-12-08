@@ -8,6 +8,7 @@ pipeline: an MLflow failure must never prevent a prediction response.
 """
 
 import logging
+import os
 import time
 from datetime import datetime, timezone
 
@@ -17,7 +18,10 @@ from mlflow.tracking import MlflowClient
 
 logger = logging.getLogger(__name__)
 
-MLFLOW_TRACKING_URI = "http://127.0.0.1:5000"
+MLFLOW_TRACKING_URI = os.getenv(
+    "MLFLOW_TRACKING_URI",
+    "http://localhost:5000",
+)
 
 INFERENCE_EXPERIMENT_NAME = "RoadSight AI - Inference Monitoring"
 
@@ -53,10 +57,14 @@ def log_inference_run(
         )
 
         if experiment is None:
-            raise RuntimeError(
-                f"MLflow experiment not found: "
-                f"{INFERENCE_EXPERIMENT_NAME}"
-            )
+            try:
+                experiment_id = client.create_experiment(INFERENCE_EXPERIMENT_NAME)
+                experiment = client.get_experiment(experiment_id)
+            except Exception:
+                # Another worker may create the experiment concurrently.
+                experiment = client.get_experiment_by_name(INFERENCE_EXPERIMENT_NAME)
+                if experiment is None:
+                    raise
 
         # Count detections belonging to each damage class.
         class_counts = {
@@ -114,20 +122,14 @@ def log_inference_run(
         try:
             parameters = {
                 "model": "YOLO26s",
+                "model_version": os.getenv("ROADSIGHT_MODEL_VERSION", "unversioned"),
+                "git_commit": os.getenv("GIT_COMMIT_SHA", "unknown"),
                 "image_width": str(image_width),
                 "image_height": str(image_height),
                 "inspection_id": str(inspection_id),
                 "input_format": "RGB",
             }
-            params = {
-                "model": "YOLO26s",
-                "image_width": str(image_width),
-                "image_height": str(image_height),
-                "inspection_id": str(inspection_id),
-                "input_format": "RGB",
-            }
-
-            for key, value in params.items():
+            for key, value in parameters.items():
                 client.log_param(run.info.run_id, key, value)
 
             metrics = {
@@ -152,10 +154,10 @@ def log_inference_run(
 
             for key, value in metrics.items():
                 client.log_metric(
-                run.info.run_id,
-                key,
-                 float(value)
-            )
+                    run.info.run_id,
+                    key,
+                    float(value),
+                )
 
             client.set_terminated(
                 run_id=run_id,
@@ -208,9 +210,18 @@ def get_inference_monitoring_summary() -> dict:
     )
 
     if experiment is None:
-        raise RuntimeError(
-            f"MLflow experiment not found: {INFERENCE_EXPERIMENT_NAME}"
-        )
+        return {
+            "experiment_name": INFERENCE_EXPERIMENT_NAME,
+            "total_runs": 0,
+            "successful_runs": 0,
+            "failed_runs": 0,
+            "other_runs": 0,
+            "average_inference_time_ms": 0.0,
+            "average_confidence": 0.0,
+            "total_detections": 0,
+            "class_distribution": {name: 0 for name in CLASS_NAMES.values()},
+            "recent_runs": [],
+        }
 
     # Fetch every run using pagination.
     runs = []
@@ -255,6 +266,7 @@ def get_inference_monitoring_summary() -> dict:
         status = run.info.status.upper()
         metrics = run.data.metrics
         tags = run.data.tags
+        params = run.data.params
 
         if status == "FINISHED":
             successful_runs += 1
@@ -289,6 +301,8 @@ def get_inference_monitoring_summary() -> dict:
                 f"Inspection {tags.get('inspection_id', 'Unknown')}",
             ),
             "inspection_id": tags.get("inspection_id"),
+            "model_version": params.get("model_version", "unversioned"),
+            "git_commit": params.get("git_commit", "unknown"),
             "status": status,
             "start_time": (
                 datetime.fromtimestamp(

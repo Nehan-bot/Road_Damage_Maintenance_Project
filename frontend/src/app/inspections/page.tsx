@@ -29,9 +29,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 
-const API_URL = (
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
-).replace(/\/+$/, "");
+const API_URL = "/api/backend";
 
 type Detection = {
   class_id: number;
@@ -435,6 +433,36 @@ export default function InspectionsPage() {
                     Capture your current position to place this inspection
                     on the Priority Map.
                   </p>
+
+                  <div className="mt-4 grid grid-cols-2 gap-2">
+                    <label className="text-xs text-muted-foreground">
+                      Latitude
+                      <input
+                        type="number"
+                        min="-90"
+                        max="90"
+                        step="any"
+                        aria-label="Manual latitude"
+                        placeholder="e.g. 12.9716"
+                        className="mt-1 w-full rounded-lg border border-border bg-background px-2.5 py-2 text-sm text-foreground"
+                        onChange={(event) => setLatitude(event.target.value === "" ? null : Number(event.target.value))}
+                      />
+                    </label>
+                    <label className="text-xs text-muted-foreground">
+                      Longitude
+                      <input
+                        type="number"
+                        min="-180"
+                        max="180"
+                        step="any"
+                        aria-label="Manual longitude"
+                        placeholder="e.g. 77.5946"
+                        className="mt-1 w-full rounded-lg border border-border bg-background px-2.5 py-2 text-sm text-foreground"
+                        onChange={(event) => setLongitude(event.target.value === "" ? null : Number(event.target.value))}
+                      />
+                    </label>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">You can enter coordinates manually if GPS permission is unavailable.</p>
 
                   <Button
                     onClick={captureLocation}

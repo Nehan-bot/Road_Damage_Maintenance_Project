@@ -61,9 +61,7 @@ export default function SettingsPage() {
   );
   const [apiStatus, setApiStatus] = useState<"checking" | "online" | "offline">("checking");
 
-  const apiUrl = (
-    process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
-  ).replace(/\/+$/, "");
+  const apiUrl = "/api/backend";
 
   useEffect(() => {
     applyThemeToDom(theme);
@@ -72,7 +70,7 @@ export default function SettingsPage() {
   useEffect(() => {
     let cancelled = false;
 
-    fetch(`${apiUrl}/health`, { cache: "no-store" })
+    fetch(`${apiUrl}/ready`, { cache: "no-store" })
       .then((response) => {
         if (!cancelled) {
           setApiStatus(response.ok ? "online" : "offline");
@@ -224,7 +222,7 @@ export default function SettingsPage() {
                 <div className="flex flex-col justify-between gap-3 rounded-xl bg-muted/60 p-4 sm:flex-row sm:items-center">
                   <div>
                     <p className="text-sm font-semibold">FastAPI backend</p>
-                    <p className="mt-1 break-all text-xs text-muted-foreground">{apiUrl}</p>
+                    <p className="mt-1 break-all text-xs text-muted-foreground">Same-origin secure API proxy</p>
                   </div>
                   <Badge variant="outline" className={
                     apiStatus === "online"
@@ -237,8 +235,7 @@ export default function SettingsPage() {
                   </Badge>
                 </div>
                 <p className="text-xs leading-5 text-muted-foreground">
-                  The frontend reads the backend address from NEXT_PUBLIC_API_URL.
-                  If it is not configured, the default address shown above is used.
+                  Backend address is configured server-side with BACKEND_INTERNAL_URL and is never exposed to the browser.
                 </p>
               </CardContent>
             </Card>

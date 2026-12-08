@@ -40,9 +40,7 @@ const PriorityMapView = dynamic(
   }
 );
 
-const API_URL = (
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
-).replace(/\/+$/, "");
+const API_URL = "/api/backend";
 
 type InspectionSummary = {
   id: number;
@@ -52,13 +50,7 @@ type InspectionSummary = {
   priority: string | null;
   latitude: number | null;
   longitude: number | null;
-};
-
-type InspectionDetail = {
-  detections?: {
-    class_name: string;
-    confidence: number;
-  }[];
+  detections?: MapInspection["detections"];
 };
 
 type Filter = "All" | "High" | "Medium" | "Low";
@@ -136,40 +128,16 @@ export default function PriorityMapPage() {
 
       setUnlocatedCount(summaries.length - located.length);
 
-      const detailed = await Promise.all(
-        located.map(async (summary): Promise<MapInspection> => {
-          let detections: MapInspection["detections"] = [];
-
-          try {
-            const detailResponse = await fetch(
-              `${API_URL}/inspections/${summary.id}`,
-              { cache: "no-store", signal: controller.signal }
-            );
-
-            if (detailResponse.ok) {
-              const detail: InspectionDetail =
-                await detailResponse.json();
-
-              detections = Array.isArray(detail.detections)
-                ? detail.detections
-                : [];
-            }
-          } catch {
-            // Keep the map marker, even if a detail request fails.
-          }
-
-          return {
+      const detailed: MapInspection[] = located.map((summary) => ({
             id: summary.id,
             filename: summary.filename,
             created_at: summary.created_at,
             priority: summary.priority,
-            detection_count: summary.detection_count ?? detections.length,
+            detection_count: summary.detection_count ?? summary.detections?.length ?? 0,
             latitude: summary.latitude as number,
             longitude: summary.longitude as number,
-            detections,
-          };
-        })
-      );
+            detections: summary.detections ?? [],
+          }));
 
       setInspections(detailed);
     } catch (err) {
@@ -535,7 +503,7 @@ export default function PriorityMapPage() {
         )}
 
         <p className="border-t border-border/70 pt-5 text-center text-[11px] text-muted-foreground">
-          RoadSight AI · CARTO map tiles · Marker colours indicate dominant
+          RoadSight AI · OpenStreetMap tiles · Marker colours indicate dominant
           detected damage category, not inspection priority.
         </p>
       </div>

@@ -1,26 +1,33 @@
 
-from pathlib import Path
+import logging
+import os
 import re
-import sqlite3
 from datetime import datetime, timezone
+from typing import Literal
 
 import torch
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from transformers import AutoTokenizer, AutoModelForSequenceClassification
 
+from backend.auth import require_roles, require_user
+from backend.database import SessionLocal, init_db
+from backend.storage import Complaint
 
-BACKEND_ROOT = Path(__file__).resolve().parent
-COMPLAINT_DB = BACKEND_ROOT / "complaints.db"
 
-MODEL_ROOT = BACKEND_ROOT / "nlp" / "models"
-DAMAGE_MODEL_PATH = MODEL_ROOT / "damage_classifier"
-URGENCY_MODEL_PATH = MODEL_ROOT / "urgency_classifier"
+BACKEND_ROOT = os.path.dirname(__file__)
+MODEL_ROOT = os.getenv(
+    "COMPLAINT_MODELS_DIR",
+    os.path.join(BACKEND_ROOT, "nlp", "models"),
+)
+DAMAGE_MODEL_PATH = os.path.join(MODEL_ROOT, "damage_classifier")
+URGENCY_MODEL_PATH = os.path.join(MODEL_ROOT, "urgency_classifier")
 
 router = APIRouter(
     prefix="/api/complaints",
     tags=["NLP Complaints"],
 )
+logger = logging.getLogger(__name__)
 
 LOCATION_PATTERNS = [
     r"\bnear\s+([^,.!?;]+)",
@@ -51,55 +58,26 @@ class ComplaintRequest(BaseModel):
     text: str = Field(min_length=10, max_length=3000)
 
 
+class ComplaintReviewRequest(BaseModel):
+    decision: Literal["confirmed", "corrected", "needs_follow_up"]
+    human_damage_type: Literal[
+        "alligator crack",
+        "longitudinal crack",
+        "other",
+        "pothole",
+        "transverse crack",
+    ] | None = None
+    human_urgency: Literal["High", "Medium", "Low"] | None = None
+    review_note: str | None = Field(default=None, max_length=2000)
+
+
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 damage_tokenizer = None
 damage_model = None
 urgency_tokenizer = None
 urgency_model = None
-
-
-def initialize_database():
-    COMPLAINT_DB.parent.mkdir(parents=True, exist_ok=True)
-
-    with sqlite3.connect(COMPLAINT_DB) as connection:
-        connection.execute(
-            """
-            CREATE TABLE IF NOT EXISTS complaints (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                complaint_text TEXT NOT NULL,
-                damage_type TEXT NOT NULL,
-                urgency TEXT NOT NULL,
-                location_text TEXT,
-                summary TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            )
-            """
-        )
-
-        # Add new columns only when they do not already exist.
-        # Existing complaint rows and IDs are preserved.
-        existing_columns = {
-            row[1]
-            for row in connection.execute(
-                "PRAGMA table_info(complaints)"
-            ).fetchall()
-        }
-
-        new_columns = {
-            "damage_confidence": "REAL",
-            "urgency_confidence": "REAL",
-            "nlp_model": "TEXT",
-        }
-
-        for column_name, column_type in new_columns.items():
-            if column_name not in existing_columns:
-                connection.execute(
-                    f"ALTER TABLE complaints "
-                    f"ADD COLUMN {column_name} {column_type}"
-                )
-
-        connection.commit()
+complaint_models_error: str | None = None
 
 
 def load_complaint_models():
@@ -107,36 +85,34 @@ def load_complaint_models():
     global damage_model
     global urgency_tokenizer
     global urgency_model
+    global complaint_models_error
 
-    if not DAMAGE_MODEL_PATH.exists():
+    if not os.path.isdir(DAMAGE_MODEL_PATH):
         raise RuntimeError(
             f"Damage model folder not found: {DAMAGE_MODEL_PATH}"
         )
 
-    if not URGENCY_MODEL_PATH.exists():
+    if not os.path.isdir(URGENCY_MODEL_PATH):
         raise RuntimeError(
             f"Urgency model folder not found: {URGENCY_MODEL_PATH}"
         )
 
-    damage_tokenizer = AutoTokenizer.from_pretrained(
-        str(DAMAGE_MODEL_PATH)
-    )
-    damage_model = AutoModelForSequenceClassification.from_pretrained(
-        str(DAMAGE_MODEL_PATH)
-    )
+    damage_tokenizer = AutoTokenizer.from_pretrained(DAMAGE_MODEL_PATH)
+    damage_model = AutoModelForSequenceClassification.from_pretrained(DAMAGE_MODEL_PATH)
 
-    urgency_tokenizer = AutoTokenizer.from_pretrained(
-        str(URGENCY_MODEL_PATH)
-    )
-    urgency_model = AutoModelForSequenceClassification.from_pretrained(
-        str(URGENCY_MODEL_PATH)
-    )
+    urgency_tokenizer = AutoTokenizer.from_pretrained(URGENCY_MODEL_PATH)
+    urgency_model = AutoModelForSequenceClassification.from_pretrained(URGENCY_MODEL_PATH)
 
     damage_model.to(device)
     urgency_model.to(device)
 
     damage_model.eval()
     urgency_model.eval()
+    complaint_models_error = None
+
+
+def complaint_models_loaded():
+    return all((damage_model, damage_tokenizer, urgency_model, urgency_tokenizer))
 
 
 def get_model_label(model, predicted_id, fallback_labels):
@@ -274,14 +250,21 @@ def analyze_complaint(text):
     }
 
 
-@router.on_event("startup")
 def startup_complaints():
-    initialize_database()
-    load_complaint_models()
+    global complaint_models_error
+    init_db()
+    try:
+        load_complaint_models()
+    except Exception as error:
+        complaint_models_error = str(error)
+        logger.exception("Complaint NLP models failed to load.")
 
 
 @router.post("/analyze")
-def analyze_and_save(request: ComplaintRequest):
+def analyze_and_save(
+    request: ComplaintRequest,
+    _user: dict = Depends(require_user),
+):
     text = request.text.strip()
 
     if len(text) < 10:
@@ -294,45 +277,34 @@ def analyze_and_save(request: ComplaintRequest):
         result = analyze_complaint(text)
 
     except Exception as error:
+        logger.exception("Complaint analysis failed.")
         raise HTTPException(
-            status_code=500,
-            detail=f"Complaint analysis failed: {str(error)}",
-        )
+            status_code=503 if not complaint_models_loaded() else 500,
+            detail=(
+                "Complaint analysis is unavailable because its NLP models "
+                "are not ready. Check model artifacts and backend logs."
+            ),
+        ) from error
 
     primary_damage = result["damage_types"][0]
     created_at = datetime.now(timezone.utc).isoformat()
 
-    with sqlite3.connect(COMPLAINT_DB) as connection:
-        cursor = connection.execute(
-            """
-            INSERT INTO complaints (
-                complaint_text,
-                damage_type,
-                urgency,
-                location_text,
-                summary,
-                created_at,
-                damage_confidence,
-                urgency_confidence,
-                nlp_model
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                text,
-                primary_damage,
-                result["urgency"],
-                result["location_text"],
-                result["summary"],
-                created_at,
-                result["damage_confidence"],
-                result["urgency_confidence"],
-                result["nlp_model"],
-            ),
+    with SessionLocal() as session:
+        complaint = Complaint(
+            complaint_text=text,
+            damage_type=primary_damage,
+            urgency=result["urgency"],
+            location_text=result["location_text"],
+            summary=result["summary"],
+            created_at=created_at,
+            damage_confidence=result["damage_confidence"],
+            urgency_confidence=result["urgency_confidence"],
+            nlp_model=result["nlp_model"],
+            review_status="pending",
         )
-
-        complaint_id = cursor.lastrowid
-        connection.commit()
+        session.add(complaint)
+        session.commit()
+        complaint_id = complaint.id
 
     return {
         "id": complaint_id,
@@ -343,17 +315,60 @@ def analyze_and_save(request: ComplaintRequest):
 
 
 @router.get("")
-def complaint_history():
-    with sqlite3.connect(COMPLAINT_DB) as connection:
-        connection.row_factory = sqlite3.Row
+def complaint_history(_user: dict = Depends(require_roles("reviewer", "admin"))):
+    with SessionLocal() as session:
+        rows = (
+            session.query(Complaint)
+            .order_by(Complaint.id.desc())
+            .limit(100)
+            .all()
+        )
+        return [
+            {
+                "id": row.id,
+                "complaint_text": row.complaint_text,
+                "damage_type": row.damage_type,
+                "urgency": row.urgency,
+                "location_text": row.location_text,
+                "summary": row.summary,
+                "created_at": row.created_at,
+                "damage_confidence": row.damage_confidence,
+                "urgency_confidence": row.urgency_confidence,
+                "nlp_model": row.nlp_model,
+                "review_status": row.review_status or "pending",
+                "human_damage_type": row.human_damage_type,
+                "human_urgency": row.human_urgency,
+                "review_note": row.review_note,
+                "reviewed_by": row.reviewed_by,
+                "reviewed_at": row.reviewed_at,
+            }
+            for row in rows
+        ]
 
-        rows = connection.execute(
-            """
-            SELECT *
-            FROM complaints
-            ORDER BY id DESC
-            LIMIT 100
-            """
-        ).fetchall()
 
-    return [dict(row) for row in rows]
+@router.patch("/{complaint_id}/review")
+def review_complaint(
+    complaint_id: int,
+    request: ComplaintReviewRequest,
+    user: dict = Depends(require_roles("reviewer", "admin")),
+):
+    with SessionLocal() as session:
+        complaint = session.get(Complaint, complaint_id)
+        if complaint is None:
+            raise HTTPException(status_code=404, detail="Complaint not found.")
+        complaint.review_status = request.decision
+        complaint.human_damage_type = request.human_damage_type
+        complaint.human_urgency = request.human_urgency
+        complaint.review_note = (request.review_note or "").strip() or None
+        complaint.reviewed_by = user.get("email") or user.get("sub")
+        complaint.reviewed_at = datetime.now(timezone.utc).isoformat()
+        session.commit()
+        return {
+            "id": complaint.id,
+            "review_status": complaint.review_status,
+            "human_damage_type": complaint.human_damage_type,
+            "human_urgency": complaint.human_urgency,
+            "review_note": complaint.review_note,
+            "reviewed_by": complaint.reviewed_by,
+            "reviewed_at": complaint.reviewed_at,
+        }

@@ -21,9 +21,16 @@ import {
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 
-const API_URL = (
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
-).replace(/\/+$/, "");
+const API_URL = "/api/backend";
+
+type DashboardSummary = {
+  total_inspections: number;
+  total_detections: number;
+  priority_counts: Record<string, number>;
+  class_counts: Record<string, number>;
+  review_counts: Record<string, number>;
+  recent_inspections: InspectionSummary[];
+};
 
 type Detection = {
   class_name: string;
@@ -49,6 +56,8 @@ type MonitoringRun = {
   inspection_id: string | null;
   status: string;
   start_time: string | null;
+  model_version?: string;
+  git_commit?: string;
   inference_time_ms: number | null;
   mean_confidence: number;
   max_confidence: number;
@@ -272,6 +281,7 @@ function getServerDashboardThemeSnapshot(): "light" | "dark" {
 
 export default function DashboardPage() {
   const [inspections, setInspections] = useState<Inspection[]>([]);
+  const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [monitoring, setMonitoring] = useState<MonitoringData | null>(null);
   const [loading, setLoading] = useState(true);
   const [monitoringLoading, setMonitoringLoading] = useState(true);
@@ -311,7 +321,7 @@ export default function DashboardPage() {
       const timeoutId = window.setTimeout(() => controller.abort(), 15000);
 
       try {
-        const response = await fetch(`${API_URL}/inspections`, {
+        const response = await fetch(`${API_URL}/dashboard/summary`, {
           cache: "no-store",
           signal: controller.signal,
         });
@@ -320,41 +330,15 @@ export default function DashboardPage() {
           throw new Error("Could not load inspection history.");
         }
 
-        const summaries: InspectionSummary[] = await response.json();
+        const data: DashboardSummary = await response.json();
 
-        if (!Array.isArray(summaries)) {
+        if (!Array.isArray(data.recent_inspections)) {
           throw new Error("Unexpected inspection API response.");
         }
 
-        const details = await Promise.all(
-          summaries.map(async (summary): Promise<Inspection> => {
-            try {
-              const detailResponse = await fetch(
-                `${API_URL}/inspections/${summary.id}`,
-                { cache: "no-store", signal: controller.signal }
-              );
-
-              if (!detailResponse.ok) {
-                return { ...summary, detections: [] };
-              }
-
-              const detail = await detailResponse.json();
-
-              return {
-                ...summary,
-                detections: Array.isArray(detail.detections)
-                  ? detail.detections
-                  : [],
-              };
-            } catch {
-              if (controller.signal.aborted) throw new Error("Dashboard data request timed out.");
-              return { ...summary, detections: [] };
-            }
-          })
-        );
-
         setApiError("");
-        setInspections(details);
+        setSummary(data);
+        setInspections(data.recent_inspections.map((item) => ({ ...item, detections: [] })));
         setLastUpdated(new Date());
       } catch (error) {
         setApiError(
@@ -399,7 +383,7 @@ export default function DashboardPage() {
       } catch (error) {
         setMonitoringError(
           controller.signal.aborted
-            ? "MLflow monitoring did not respond within 8 seconds. Check that the tracking server is running at http://127.0.0.1:5000."
+            ? "MLflow monitoring did not respond within 8 seconds. Check the configured tracking service."
             : error instanceof Error
             ? error.message
             : "Monitoring connection failed."
@@ -430,50 +414,27 @@ export default function DashboardPage() {
   }, [fetchDashboardData]);
 
   const analytics = useMemo(() => {
-    const classCounts: Record<string, number> = {};
-    DAMAGE_CLASSES.forEach((name) => (classCounts[name] = 0));
-
-    let totalDetections = 0;
-
-    inspections.forEach((item) => {
-      totalDetections +=
-        typeof item.detection_count === "number"
-          ? item.detection_count
-          : item.detections.length;
-
-      item.detections.forEach((detection) => {
-        const name = detection.class_name?.toLowerCase();
-        if (name && name in classCounts) classCounts[name]++;
-      });
-    });
-
-    const high = inspections.filter(
-      (i) => i.priority?.toLowerCase() === "high"
-    ).length;
-
-    const medium = inspections.filter(
-      (i) => i.priority?.toLowerCase() === "medium"
-    ).length;
-
-    const low = inspections.filter(
-      (i) => i.priority?.toLowerCase() === "low"
-    ).length;
+    const classCounts = summary?.class_counts ?? Object.fromEntries(DAMAGE_CLASSES.map((name) => [name, 0]));
+    const high = summary?.priority_counts?.High ?? 0;
+    const medium = summary?.priority_counts?.Medium ?? 0;
+    const low = summary?.priority_counts?.Low ?? 0;
 
     const mostCommon = Object.entries(classCounts).sort(
       (a, b) => b[1] - a[1]
     )[0];
 
     return {
-      totalInspections: inspections.length,
-      totalDetections,
+      totalInspections: summary?.total_inspections ?? 0,
+      totalDetections: summary?.total_detections ?? 0,
       high,
       medium,
       low,
       classCounts,
       mostCommonClass: mostCommon?.[1] ? mostCommon[0] : "No detections yet",
       mostCommonCount: mostCommon?.[1] ?? 0,
+      pendingReviews: summary?.review_counts?.pending ?? 0,
     };
-  }, [inspections]);
+  }, [summary]);
 
   const priorityChartData = [
     { name: "High", value: analytics.high },
@@ -763,7 +724,7 @@ export default function DashboardPage() {
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <MetricCard
                   title="Total inspections"
-                  value={inspections.length.toLocaleString()}
+                  value={analytics.totalInspections.toLocaleString()}
                   description="Saved road image assessments"
                   icon={Camera}
                   tone="bg-blue-500/10 text-blue-600 dark:text-blue-400"
@@ -780,7 +741,7 @@ export default function DashboardPage() {
                 <MetricCard
                   title="High priority"
                   value={analytics.high.toLocaleString()}
-                  description="Inspections requiring review"
+                  description={`${analytics.pendingReviews.toLocaleString()} awaiting human review`}
                   icon={ShieldCheck}
                   tone="bg-rose-500/10 text-rose-600 dark:text-rose-400"
                   loading={loading}
@@ -1352,6 +1313,9 @@ export default function DashboardPage() {
                             </p>
                             <p className="mt-1 text-xs text-muted-foreground">
                               {formatDate(run.start_time)}
+                            </p>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              Model {run.model_version || "unversioned"} · Commit {run.git_commit || "unknown"}
                             </p>
                           </div>
                           <div className="flex flex-wrap items-center gap-3">

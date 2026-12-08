@@ -12,9 +12,7 @@ import {
   Send,
 } from "lucide-react";
 
-const API_URL = (
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
-).replace(/\/+$/, "");
+const API_URL = "/api/backend";
 
 type ComplaintResult = {
   id: number;
@@ -30,6 +28,10 @@ type ComplaintResult = {
   urgency_is_estimated?: boolean;
   nlp_model?: string | null;
   created_at: string;
+  review_status?: string;
+  human_damage_type?: string | null;
+  human_urgency?: string | null;
+  review_note?: string | null;
 };
 
 function urgencyColor(urgency: string) {
@@ -69,17 +71,26 @@ export default function ComplaintsPage() {
   const [history, setHistory] = useState<ComplaintResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [canReviewHistory, setCanReviewHistory] = useState(false);
+  const [historyMessage, setHistoryMessage] = useState("");
 
   async function loadHistory() {
     try {
       const response = await fetch(`${API_URL}/api/complaints`);
 
       if (!response.ok) {
+        if (response.status === 403) {
+          setCanReviewHistory(false);
+          setHistoryMessage("Complaint history and review tools are available to reviewer and admin accounts.");
+          return;
+        }
         throw new Error("Could not load complaint history.");
       }
 
       const data = await response.json();
       setHistory(Array.isArray(data) ? data : []);
+      setCanReviewHistory(true);
+      setHistoryMessage("");
     } catch {
       setError(
         "Could not load complaint history. Check that the backend is running."
@@ -95,12 +106,17 @@ export default function ComplaintsPage() {
         const response = await fetch(`${API_URL}/api/complaints`);
 
         if (!response.ok) {
+          if (response.status === 403) {
+            if (!cancelled) setHistoryMessage("Complaint history and review tools are available to reviewer and admin accounts.");
+            return;
+          }
           throw new Error("Could not load complaint history.");
         }
 
         const data = await response.json();
         if (!cancelled) {
           setHistory(Array.isArray(data) ? data : []);
+          setCanReviewHistory(true);
         }
       } catch {
         if (!cancelled) {
@@ -117,6 +133,34 @@ export default function ComplaintsPage() {
       cancelled = true;
     };
   }, []);
+
+  async function reviewComplaint(event: FormEvent<HTMLFormElement>, id: number) {
+    event.preventDefault();
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const form = submitter instanceof HTMLElement
+      ? new FormData(event.currentTarget, submitter)
+      : new FormData(event.currentTarget);
+    const decision = String(form.get("decision"));
+    const payload = {
+      decision,
+      human_damage_type: String(form.get("human_damage_type") || "") || null,
+      human_urgency: String(form.get("human_urgency") || "") || null,
+      review_note: String(form.get("review_note") || "") || null,
+    };
+    try {
+      const response = await fetch(`${API_URL}/api/complaints/${id}/review`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not save complaint review.");
+      setHistory((items) => items.map((item) => item.id === id ? { ...item, ...data } : item));
+      setHistoryMessage(`Review saved for complaint #${id}.`);
+    } catch (reviewError) {
+      setHistoryMessage(reviewError instanceof Error ? reviewError.message : "Could not save complaint review.");
+    }
+  }
 
   async function analyzeComplaint(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -365,6 +409,7 @@ export default function ComplaintsPage() {
               {history.length} records
             </span>
           </div>
+          {historyMessage && <p role="status" className="mt-3 text-sm text-slate-500">{historyMessage}</p>}
 
           {history.length === 0 ? (
             <p className="mt-5 text-sm text-slate-500">
@@ -410,6 +455,27 @@ export default function ComplaintsPage() {
                   <p className="mt-2 line-clamp-2 text-xs text-slate-400">
                     {complaint.complaint_text}
                   </p>
+                  {canReviewHistory && (
+                    <form onSubmit={(event) => reviewComplaint(event, complaint.id)} className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-2">
+                      <label className="text-xs font-medium text-slate-600">Human damage label
+                        <select name="human_damage_type" defaultValue={complaint.human_damage_type || complaint.damage_type || "other"} className="mt-1 w-full rounded-lg border border-slate-200 bg-white p-2">
+                          {["alligator crack", "longitudinal crack", "other", "pothole", "transverse crack"].map((label) => <option key={label}>{label}</option>)}
+                        </select>
+                      </label>
+                      <label className="text-xs font-medium text-slate-600">Human urgency
+                        <select name="human_urgency" defaultValue={complaint.human_urgency || complaint.urgency} className="mt-1 w-full rounded-lg border border-slate-200 bg-white p-2">
+                          {["High", "Medium", "Low"].map((level) => <option key={level}>{level}</option>)}
+                        </select>
+                      </label>
+                      <input name="review_note" maxLength={2000} placeholder="Reviewer note (optional)" className="rounded-lg border border-slate-200 bg-white p-2 text-sm sm:col-span-2" />
+                      <p className="text-xs text-slate-500 sm:col-span-2">Review status: {complaint.review_status || "pending"}</p>
+                      <div className="flex flex-wrap gap-2 sm:col-span-2">
+                        <button name="decision" value="confirmed" className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white">Confirm</button>
+                        <button name="decision" value="corrected" className="rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white">Save correction</button>
+                        <button name="decision" value="needs_follow_up" className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold text-amber-800">Needs follow-up</button>
+                      </div>
+                    </form>
+                  )}
                 </div>
               ))}
             </div>

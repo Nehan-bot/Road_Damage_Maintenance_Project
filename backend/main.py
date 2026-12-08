@@ -5,28 +5,41 @@ import os
 import threading
 import time
 import uuid
+import warnings
 from pathlib import Path
+from typing import Literal
 
 import joblib
 import numpy as np
-from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from PIL import Image, UnidentifiedImageError
+PIL_IMAGE_OPEN = Image.open
+from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 from ultralytics import YOLO
+from sqlalchemy import text
 
+from backend.auth import require_roles, require_user, validate_auth_configuration
 from backend.database import (
+    get_dashboard_summary,
     init_db,
     save_inspection,
     list_inspections,
     get_inspection,
+    review_inspection,
 )
-from backend.complaints import router as complaints_router
+from backend.complaints import (
+    complaint_models_loaded,
+    router as complaints_router,
+    startup_complaints,
+)
 from backend.mlflow_monitoring import (
     log_inference_run,
     get_inference_monitoring_summary,
 )
+from backend.storage import SessionLocal
 
 # ---------------------------------------------------------
 # APPLICATION CONFIGURATION
@@ -37,24 +50,20 @@ logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
-UPLOAD_DIR = PROJECT_ROOT / "backend" / "uploads"
+UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", str(PROJECT_ROOT / "backend" / "uploads")))
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-YOLO_MODEL_PATH = (
-    PROJECT_ROOT
-    / "experiments"
-    / "yolo_final"
-    / "yolo26s_640_final"
-    / "weights"
-    / "best.pt"
-)
-
-PRIORITY_MODEL_PATH = (
-    PROJECT_ROOT
-    / "experiments"
-    / "random_forest"
-    / "random_forest_priority.joblib"
-)
+YOLO_MODEL_PATH = Path(os.getenv(
+    "YOLO_MODEL_PATH",
+    str(PROJECT_ROOT / "experiments" / "yolo_final" / "yolo26s_640_final" / "weights" / "best.pt"),
+))
+PRIORITY_MODEL_PATH = Path(os.getenv(
+    "PRIORITY_MODEL_PATH",
+    str(PROJECT_ROOT / "experiments" / "random_forest" / "random_forest_priority.joblib"),
+))
+NLP_MODELS_REQUIRED = os.getenv("NLP_MODELS_REQUIRED", "false").lower() in {"1", "true", "yes"}
+MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(10 * 1024 * 1024)))
+MAX_IMAGE_PIXELS = int(os.getenv("MAX_IMAGE_PIXELS", str(40_000_000)))
 
 CLASS_NAMES = {
     0: "longitudinal crack",
@@ -92,27 +101,28 @@ app = FastAPI(
 app.include_router(complaints_router)
 
 allowed_origins = {
-    "http://localhost:3000",
-    "http://localhost:3001",
-}
-allowed_origins.update(
     origin.strip().rstrip("/")
     for origin in os.getenv("ROADSIGHT_FRONTEND_ORIGINS", "").split(",")
     if origin.strip()
-)
+}
+if os.getenv("NODE_ENV") != "production":
+    allowed_origins.update({"http://localhost:3000", "http://localhost:3001"})
 
 
 @app.on_event("startup")
 def startup_event():
     init_db()
+    validate_auth_configuration()
+    load_core_models()
+    startup_complaints()
 
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=sorted(allowed_origins),
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 
@@ -120,23 +130,38 @@ app.add_middleware(
 # LOAD MACHINE LEARNING MODELS
 # ---------------------------------------------------------
 
-if not YOLO_MODEL_PATH.exists():
-    raise FileNotFoundError(
-        f"YOLO model weights not found: {YOLO_MODEL_PATH}"
-    )
-
-if not PRIORITY_MODEL_PATH.exists():
-    raise FileNotFoundError(
-        f"Random Forest model not found: {PRIORITY_MODEL_PATH}"
-    )
-
-yolo_model = YOLO(str(YOLO_MODEL_PATH))
-priority_model = joblib.load(PRIORITY_MODEL_PATH)
+yolo_model = None
+priority_model = None
+model_load_errors: dict[str, str] = {}
 yolo_inference_lock = threading.Lock()
+
+
+def load_core_models():
+    global yolo_model, priority_model
+    model_load_errors.clear()
+    try:
+        if not YOLO_MODEL_PATH.is_file():
+            raise FileNotFoundError(f"YOLO weights not found: {YOLO_MODEL_PATH}")
+        yolo_model = YOLO(str(YOLO_MODEL_PATH))
+    except Exception as error:
+        yolo_model = None
+        model_load_errors["yolo"] = str(error)
+        logger.exception("YOLO model failed to load.")
+
+    try:
+        if not PRIORITY_MODEL_PATH.is_file():
+            raise FileNotFoundError(f"Priority model not found: {PRIORITY_MODEL_PATH}")
+        priority_model = joblib.load(PRIORITY_MODEL_PATH)
+    except Exception as error:
+        priority_model = None
+        model_load_errors["priority"] = str(error)
+        logger.exception("Priority model failed to load.")
 
 
 def run_yolo_inference(image):
     """Run the shared YOLO predictor safely outside the event loop."""
+    if yolo_model is None:
+        raise RuntimeError("YOLO model weights are not available.")
     with yolo_inference_lock:
         return yolo_model.predict(
             source=image,
@@ -279,9 +304,53 @@ def validate_coordinates(latitude, longitude):
     return float(latitude), float(longitude)
 
 
+def validate_upload_size(size: int) -> None:
+    if size > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Image is too large. Maximum size is {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.",
+        )
+
+
+def decode_road_image(contents: bytes) -> Image.Image:
+    """Validate file signature, format, decoded dimensions and pixel safety."""
+    if not contents:
+        raise HTTPException(status_code=400, detail="The uploaded image is empty.")
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with PIL_IMAGE_OPEN(io.BytesIO(contents)) as source_image:
+                if source_image.format not in {"JPEG", "PNG", "WEBP"}:
+                    raise HTTPException(status_code=415, detail="Use a JPEG, PNG, or WebP image.")
+                if source_image.width * source_image.height > MAX_IMAGE_PIXELS:
+                    raise HTTPException(status_code=413, detail="Image dimensions are too large to process safely.")
+                source_image.verify()
+            with PIL_IMAGE_OPEN(io.BytesIO(contents)) as source_image:
+                return source_image.convert("RGB")
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError, Image.DecompressionBombWarning):
+        raise HTTPException(
+            status_code=400,
+            detail="The uploaded file is invalid or unsafe to decode as an image.",
+        ) from None
+
+
 # ---------------------------------------------------------
 # BASIC API ENDPOINTS
 # ---------------------------------------------------------
+
+class InspectionReviewRequest(BaseModel):
+    decision: Literal["confirmed", "corrected", "needs_follow_up"]
+    human_priority: Literal["High", "Medium", "Low"] | None = None
+    human_damage_types: list[str] = Field(default_factory=list, max_length=4)
+    review_note: str | None = Field(default=None, max_length=2000)
+
+
+REVIEW_DAMAGE_CLASSES = {
+    "longitudinal crack",
+    "transverse crack",
+    "alligator crack",
+    "pothole",
+}
 
 @app.get("/")
 def root():
@@ -291,15 +360,44 @@ def root():
     }
 
 
+@app.get("/live")
+def liveness():
+    """Process liveness only; deliberately does not query dependencies."""
+    return {"status": "alive"}
+
+
+@app.get("/ready")
 @app.get("/health")
-def health():
-    return {
-        "status": "healthy",
-        "yolo_model_loaded": True,
-        "yolo_model": YOLO_MODEL_PATH.name,
-        "priority_model_loaded": True,
-        "priority_model": PRIORITY_MODEL_PATH.name,
+def readiness():
+    """Dependency readiness for load balancers and the settings screen."""
+    database_ready = False
+    try:
+        with SessionLocal() as session:
+            session.execute(text("SELECT 1"))
+        database_ready = True
+    except Exception:
+        logger.exception("Readiness check could not reach the database.")
+
+    components = {
+        "database": database_ready,
+        "yolo_model": yolo_model is not None,
+        "priority_model": priority_model is not None,
+        "complaint_nlp_models": complaint_models_loaded(),
+        "mlflow_configured": bool(os.getenv("MLFLOW_TRACKING_URI")),
     }
+    core_ready = all(
+        components[key]
+        for key in ("database", "yolo_model", "priority_model")
+    )
+    ready = core_ready and (not NLP_MODELS_REQUIRED or components["complaint_nlp_models"])
+
+    if not ready:
+        raise HTTPException(
+            status_code=503,
+            detail={"status": "not_ready", "components": components},
+        )
+
+    return {"status": "ready", "components": components}
 
 
 # ---------------------------------------------------------
@@ -312,6 +410,7 @@ async def predict(
     file: UploadFile = File(...),
     latitude: float | None = Form(default=None),
     longitude: float | None = Form(default=None),
+    _user: dict = Depends(require_roles("inspector", "reviewer", "admin")),
 ):
 
     # Validate uploaded file type.
@@ -330,24 +429,15 @@ async def predict(
         longitude,
     )
 
-    contents = await file.read()
+    contents_buffer = bytearray()
+    while chunk := await file.read(64 * 1024):
+        contents_buffer.extend(chunk)
+        if len(contents_buffer) > MAX_UPLOAD_BYTES:
+            await file.close()
+            validate_upload_size(len(contents_buffer))
+    contents = bytes(contents_buffer)
 
-    if len(contents) > 10 * 1024 * 1024:
-        raise HTTPException(
-            status_code=413,
-            detail="Image is too large. Maximum size is 10 MB.",
-        )
-
-    try:
-        image = Image.open(
-            io.BytesIO(contents)
-        ).convert("RGB")
-
-    except (UnidentifiedImageError, OSError):
-        raise HTTPException(
-            status_code=400,
-            detail="The uploaded file is not a valid image.",
-        )
+    image = decode_road_image(contents)
 
     # -----------------------------------------------------
     # YOLO26s INFERENCE
@@ -425,16 +515,14 @@ async def predict(
         quality=95,
     )
 
-    relative_image_path = stored_image_path.relative_to(
-        PROJECT_ROOT
-    ).as_posix()
+    relative_image_path = stored_filename
 
     # -----------------------------------------------------
     # SAVE INSPECTION + GPS COORDINATES IN SQLITE
     # -----------------------------------------------------
 
     saved_inspection = save_inspection(
-        filename=file.filename or "uploaded_image",
+        filename=Path(file.filename or "uploaded_image").name,
         image_width=image.width,
         image_height=image.height,
         detections=detections,
@@ -494,7 +582,7 @@ async def predict(
 # ---------------------------------------------------------
 
 @app.get("/monitoring/inference")
-def inference_monitoring():
+def inference_monitoring(_user: dict = Depends(require_user)):
     """Return inference monitoring statistics from MLflow."""
 
     try:
@@ -517,8 +605,17 @@ def inference_monitoring():
 # INSPECTION HISTORY
 # ---------------------------------------------------------
 
+@app.get("/dashboard/summary")
+def dashboard_summary(_user: dict = Depends(require_user)):
+    return get_dashboard_summary()
+
+
 @app.get("/inspections")
-def inspection_history():
+def inspection_history(
+    limit: int = Query(default=500, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    _user: dict = Depends(require_user),
+):
     """
     Return recent inspection summaries.
 
@@ -526,11 +623,14 @@ def inspection_history():
     Existing records without GPS coordinates remain valid.
     """
 
-    return list_inspections()
+    return list_inspections(limit=limit, offset=offset)
 
 
 @app.get("/inspections/{inspection_id}")
-def inspection_detail(inspection_id: int):
+def inspection_detail(
+    inspection_id: int,
+    _user: dict = Depends(require_user),
+):
 
     inspection = get_inspection(inspection_id)
 
@@ -543,8 +643,39 @@ def inspection_detail(inspection_id: int):
     return inspection
 
 
+@app.patch("/inspections/{inspection_id}/review")
+def inspection_review(
+    inspection_id: int,
+    request: InspectionReviewRequest,
+    user: dict = Depends(require_roles("reviewer", "admin")),
+):
+    unknown_classes = set(request.human_damage_types) - REVIEW_DAMAGE_CLASSES
+    if unknown_classes:
+        raise HTTPException(
+            status_code=422,
+            detail="Review damage types must use a supported road-damage class.",
+        )
+    try:
+        result = review_inspection(
+            inspection_id,
+            decision=request.decision,
+            human_priority=request.human_priority,
+            human_damage_types=request.human_damage_types,
+            note=request.review_note,
+            reviewer=user.get("email") or user.get("sub"),
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    if result is None:
+        raise HTTPException(status_code=404, detail="Inspection not found.")
+    return result
+
+
 @app.get("/inspections/{inspection_id}/image")
-def inspection_image(inspection_id: int):
+def inspection_image(
+    inspection_id: int,
+    _user: dict = Depends(require_user),
+):
 
     inspection = get_inspection(inspection_id)
 
@@ -562,7 +693,8 @@ def inspection_image(inspection_id: int):
             detail="No saved image is available for this inspection.",
         )
 
-    full_path = (PROJECT_ROOT / image_path).resolve()
+    image_name = Path(image_path).name
+    full_path = (UPLOAD_DIR / image_name).resolve()
 
     if not full_path.is_relative_to(UPLOAD_DIR.resolve()):
         raise HTTPException(

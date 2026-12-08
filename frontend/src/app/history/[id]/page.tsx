@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import {
   Activity,
@@ -13,6 +13,7 @@ import {
   MapPin,
   ScanSearch,
   ShieldAlert,
+  Save,
 } from "lucide-react";
 
 import AppShell from "@/components/app-shell";
@@ -25,9 +26,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 
-const API_URL = (
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
-).replace(/\/+$/, "");
+const API_URL = "/api/backend";
 
 type BoundingBox = {
   x1: number;
@@ -57,6 +56,11 @@ type Inspection = {
   priority_probabilities: Record<string, number> | null;
   latitude?: number | null;
   longitude?: number | null;
+  review_status?: string;
+  human_priority?: string | null;
+  human_damage_types?: string[];
+  review_note?: string | null;
+  reviewed_by?: string | null;
 };
 
 type Props = {
@@ -86,6 +90,39 @@ export default function InspectionDetailPage({ params }: Props) {
   const [inspection, setInspection] = useState<Inspection | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [reviewDecision, setReviewDecision] = useState("confirmed");
+  const [reviewPriority, setReviewPriority] = useState("");
+  const [reviewDamageTypes, setReviewDamageTypes] = useState<string[]>([]);
+  const [reviewNote, setReviewNote] = useState("");
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewMessage, setReviewMessage] = useState("");
+
+  async function submitReview(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!inspection) return;
+    setReviewBusy(true);
+    setReviewMessage("");
+    try {
+      const response = await fetch(`${API_URL}/inspections/${inspection.id}/review`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          decision: reviewDecision,
+          human_priority: reviewPriority || null,
+          human_damage_types: reviewDamageTypes,
+          review_note: reviewNote || null,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Review could not be saved.");
+      setInspection(data);
+      setReviewMessage("Human review saved.");
+    } catch (reviewError) {
+      setReviewMessage(reviewError instanceof Error ? reviewError.message : "Review could not be saved.");
+    } finally {
+      setReviewBusy(false);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -506,6 +543,60 @@ export default function InspectionDetailPage({ params }: Props) {
                 </Card>
               </div>
             </section>
+
+            <Card className="dashboard-card border-primary/20">
+              <CardHeader>
+                <CardTitle>Human review</CardTitle>
+                <CardDescription>
+                  Confirm or correct this model estimate before using it for maintenance decisions.
+                  Current status: {inspection.review_status ?? "pending"}.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <form onSubmit={submitReview} className="grid gap-4 md:grid-cols-2">
+                  <label className="space-y-1 text-sm">
+                    <span className="font-medium">Decision</span>
+                    <select value={reviewDecision} onChange={(event) => setReviewDecision(event.target.value)} className="w-full rounded-lg border border-border bg-background p-2.5">
+                      <option value="confirmed">Confirm model assessment</option>
+                      <option value="corrected">Correct assessment</option>
+                      <option value="needs_follow_up">Needs follow-up</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1 text-sm">
+                    <span className="font-medium">Human priority</span>
+                    <select value={reviewPriority} onChange={(event) => setReviewPriority(event.target.value)} className="w-full rounded-lg border border-border bg-background p-2.5">
+                      <option value="">No override</option>
+                      <option value="High">High</option>
+                      <option value="Medium">Medium</option>
+                      <option value="Low">Low</option>
+                    </select>
+                  </label>
+                  <fieldset className="space-y-2 text-sm md:col-span-2">
+                    <legend className="font-medium">Human damage labels</legend>
+                    <div className="flex flex-wrap gap-3">
+                      {["longitudinal crack", "transverse crack", "alligator crack", "pothole"].map((damage) => (
+                        <label key={damage} className="flex items-center gap-2 rounded-lg border border-border px-3 py-2">
+                          <input type="checkbox" checked={reviewDamageTypes.includes(damage)} onChange={(event) => setReviewDamageTypes((current) => event.target.checked ? [...current, damage] : current.filter((item) => item !== damage))} />
+                          {damage}
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                  <label className="space-y-1 text-sm md:col-span-2">
+                    <span className="font-medium">Review note</span>
+                    <textarea value={reviewNote} onChange={(event) => setReviewNote(event.target.value)} maxLength={2000} rows={3} className="w-full rounded-lg border border-border bg-background p-3" placeholder="Add evidence or a field follow-up note" />
+                  </label>
+                  <div className="flex items-center gap-3 md:col-span-2">
+                    <button disabled={reviewBusy} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60">
+                      {reviewBusy ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+                      Save review
+                    </button>
+                    {reviewMessage && <p role="status" className="text-sm text-muted-foreground">{reviewMessage}</p>}
+                  </div>
+                </form>
+                {inspection.reviewed_by && <p className="mt-3 text-xs text-muted-foreground">Reviewed by {inspection.reviewed_by}</p>}
+              </CardContent>
+            </Card>
 
             {/* Priority probability breakdown */}
             <Card className="dashboard-card">

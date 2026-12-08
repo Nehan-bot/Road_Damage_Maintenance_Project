@@ -16,6 +16,7 @@ import { usePathname } from "next/navigation";
 
 import {
   Activity,
+  ClipboardList,
   Bell,
   Camera,
   ChevronDown,
@@ -53,6 +54,11 @@ const NAVIGATION = [
     label: "Inspection history",
     href: "/history",
     icon: Clock3,
+  },
+  {
+    label: "Complaint analysis",
+    href: "/complaints",
+    icon: ClipboardList,
   },
   {
     label: "Priority overview",
@@ -317,10 +323,10 @@ function AppShellContent({ children }: AppShellProps) {
 
           <div className="min-w-0 flex-1">
             <p className="truncate text-xs font-semibold text-white">
-              RoadSight Admin
+              Signed-in user
             </p>
             <p className="text-[10px] text-slate-500">
-              Project workspace
+              Access follows your assigned role
             </p>
           </div>
 
@@ -449,6 +455,16 @@ function AppShellContent({ children }: AppShellProps) {
                       <Settings className="size-4" />
                       Settings
                     </Link>
+                    {process.env.NODE_ENV === "production" && (
+                      <Link
+                        href="/api/auth/signout"
+                        onClick={() => setProfileOpen(false)}
+                        className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-xs font-medium text-foreground hover:bg-muted"
+                      >
+                        <ShieldCheck className="size-4" />
+                        Sign out
+                      </Link>
+                    )}
                   </div>
                 </>
               )}

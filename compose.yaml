@@ -1,0 +1,102 @@
+name: roadsight
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-roadsight}
+      POSTGRES_USER: ${POSTGRES_USER:-roadsight}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  mlflow:
+    build:
+      context: .
+      target: tracking
+    restart: unless-stopped
+    volumes:
+      - mlflow_data:/mlflow
+    expose:
+      - "5000"
+
+  api:
+    build:
+      context: .
+      target: backend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      AUTH_REQUIRED: "true"
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?Set INTERNAL_API_SECRET in .env}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-roadsight}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-roadsight}
+      UPLOAD_DIR: /data/uploads
+      YOLO_MODEL_PATH: /models/experiments/yolo_final/yolo26s_640_final/weights/best.pt
+      PRIORITY_MODEL_PATH: /models/experiments/random_forest/random_forest_priority.joblib
+      COMPLAINT_MODELS_DIR: /models/nlp
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-10485760}
+      MAX_IMAGE_PIXELS: ${MAX_IMAGE_PIXELS:-40000000}
+      NLP_MODELS_REQUIRED: ${NLP_MODELS_REQUIRED:-false}
+      ROADSIGHT_FRONTEND_ORIGINS: ${ROADSIGHT_FRONTEND_ORIGINS:-}
+    volumes:
+      - uploads:/data/uploads
+      - ${MODEL_EXPERIMENTS_DIR:-./experiments}:/models/experiments:ro
+      - ${NLP_MODEL_DIR:-./backend/nlp/models}:/models/nlp:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      mlflow:
+        condition: service_started
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/live', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
+
+  web:
+    build:
+      context: .
+      target: web
+      args:
+        NEXT_PUBLIC_MAP_TILE_URL: ${NEXT_PUBLIC_MAP_TILE_URL:-https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      AUTH_DISABLED: "false"
+      NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost:3000}
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?Set NEXTAUTH_SECRET in .env}
+      OIDC_ISSUER: ${OIDC_ISSUER:?Set OIDC_ISSUER in .env}
+      OIDC_PROVIDER_NAME: ${OIDC_PROVIDER_NAME:-Organization login}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?Set OIDC_CLIENT_ID in .env}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?Set OIDC_CLIENT_SECRET in .env}
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?Set INTERNAL_API_SECRET in .env}
+      BACKEND_INTERNAL_URL: http://api:8000
+      AUTH_ADMIN_EMAILS: ${AUTH_ADMIN_EMAILS:-}
+      AUTH_REVIEWER_EMAILS: ${AUTH_REVIEWER_EMAILS:-}
+      AUTH_INSPECTOR_EMAILS: ${AUTH_INSPECTOR_EMAILS:-}
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-10485760}
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  postgres_data:
+  uploads:
+  mlflow_data:
