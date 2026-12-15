@@ -1,6 +1,6 @@
 [build]
   base = "frontend"
-  command = "rm -rf .next/cache .netlify/.next/cache && npm run build"
+  command = "rm -rf .next/cache .netlify/.next/cache ../.next/cache ../.netlify/.next/cache && npm run build"
   publish = ".next"
 
 [[plugins]]
