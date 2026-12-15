@@ -88,7 +88,7 @@ export default function InspectionsPage() {
       return;
     }
 
-    if (file.size > 4_194_303) {
+    if (file.size > 4 * 1024 * 1024) {
       setError("Image is too large. Maximum size is 4 MB.");
       return;
     }

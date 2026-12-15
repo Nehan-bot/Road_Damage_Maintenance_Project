@@ -1,7 +1,12 @@
 [build]
   base = "frontend"
-  command = "rm -rf .next/cache .netlify/.next/cache ../.next/cache ../.netlify/.next/cache && npm run build"
+  command = "npm run build"
   publish = ".next"
+
+[build.environment]
+  # MAX_UPLOAD_BYTES is a public numeric size limit, not a credential. Exclude
+  # only this key from value scanning; all other secret scanning stays enabled.
+  SECRETS_SCAN_OMIT_KEYS = "MAX_UPLOAD_BYTES"
 
 [[plugins]]
   package = "@netlify/plugin-nextjs"
