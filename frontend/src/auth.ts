@@ -1,13 +1,32 @@
 import "server-only";
 
-import { createHmac, timingSafeEqual } from "node:crypto";
-import { getApps, initializeApp } from "firebase-admin/app";
-import { getAuth, type DecodedIdToken } from "firebase-admin/auth";
+import {
+  createHmac,
+  timingSafeEqual,
+  X509Certificate,
+  verify as verifySignature,
+} from "node:crypto";
 
 export const FIREBASE_SESSION_COOKIE = "roadsight_session";
 const LOCAL_DEV_SECRET = "roadsight-local-development-only-change-before-deploy";
 const SESSION_ISSUER = "roadsight-session";
 const SESSION_AUDIENCE = "roadsight-web";
+const FIREBASE_CERTS_URL =
+  "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
+
+type DecodedIdToken = {
+  uid: string;
+  email?: string;
+  email_verified?: boolean;
+  phone_number?: string;
+};
+
+type FirebaseCertCache = {
+  expiresAt: number;
+  certificates: Record<string, string>;
+};
+
+let firebaseCertCache: FirebaseCertCache | undefined;
 
 function getFirebaseProjectId() {
   const projectId =
@@ -26,17 +45,77 @@ export function getSessionSecret() {
   throw new Error("INTERNAL_API_SECRET must contain at least 32 characters.");
 }
 
-export function getFirebaseServerAuth() {
+export async function verifyFirebaseIdToken(idToken: string) {
   const projectId = getFirebaseProjectId();
-  const existingApp = getApps().find((app) => app.name === "roadsight-auth");
-  const app = existingApp ?? initializeApp({ projectId }, "roadsight-auth");
-  return getAuth(app);
+  const parts = idToken.split(".");
+  if (parts.length !== 3) throw new Error("The Firebase ID token is malformed.");
+
+  let header: { alg?: unknown; kid?: unknown };
+  let claims: Record<string, unknown>;
+  try {
+    header = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
+    claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+  } catch {
+    throw new Error("The Firebase ID token is malformed.");
+  }
+
+  if (header.alg !== "RS256" || typeof header.kid !== "string") {
+    throw new Error("The Firebase ID token uses an unsupported signing key.");
+  }
+
+  const certificates = await getFirebaseCertificates();
+  const certificate = certificates[header.kid];
+  if (!certificate) throw new Error("The Firebase ID token signing key is unknown.");
+  const validSignature = verifySignature(
+    "RSA-SHA256",
+    Buffer.from(`${parts[0]}.${parts[1]}`),
+    new X509Certificate(certificate).publicKey,
+    Buffer.from(parts[2], "base64url"),
+  );
+  if (!validSignature) throw new Error("The Firebase ID token signature is invalid.");
+
+  const now = Math.floor(Date.now() / 1000);
+  if (
+    claims.aud !== projectId ||
+    claims.iss !== `https://securetoken.google.com/${projectId}` ||
+    typeof claims.sub !== "string" ||
+    claims.sub.length === 0 ||
+    claims.sub.length > 128 ||
+    typeof claims.exp !== "number" ||
+    claims.exp <= now ||
+    typeof claims.iat !== "number" ||
+    claims.iat > now ||
+    typeof claims.auth_time !== "number" ||
+    claims.auth_time > now
+  ) {
+    throw new Error("The Firebase ID token is invalid or expired.");
+  }
+
+  return {
+    uid: claims.sub,
+    email: typeof claims.email === "string" ? claims.email : undefined,
+    email_verified: claims.email_verified === true,
+    phone_number:
+      typeof claims.phone_number === "string" ? claims.phone_number : undefined,
+  } satisfies DecodedIdToken;
 }
 
-export async function verifyFirebaseIdToken(idToken: string) {
-  // ID token verification checks Google's public signing certificates. It does
-  // not need a Firebase service-account credential or an app admin account.
-  return getFirebaseServerAuth().verifyIdToken(idToken, false);
+async function getFirebaseCertificates() {
+  if (firebaseCertCache && firebaseCertCache.expiresAt > Date.now()) {
+    return firebaseCertCache.certificates;
+  }
+
+  const response = await fetch(FIREBASE_CERTS_URL, { cache: "no-store" });
+  if (!response.ok) {
+    throw new Error("Google's Firebase signing certificates are temporarily unavailable.");
+  }
+  const certificates = (await response.json()) as Record<string, string>;
+  const maxAge = response.headers
+    .get("cache-control")
+    ?.match(/max-age=(\d+)/i)?.[1];
+  const expiresInMs = Math.max(60, Number(maxAge) || 3600) * 1000;
+  firebaseCertCache = { certificates, expiresAt: Date.now() + expiresInMs };
+  return certificates;
 }
 
 function encodeBase64Url(value: unknown) {
