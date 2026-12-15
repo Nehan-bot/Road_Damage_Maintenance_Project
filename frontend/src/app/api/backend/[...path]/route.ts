@@ -7,7 +7,11 @@ import {
   verifyRoadSightSession,
 } from "@/auth";
 
-const MAX_BODY_BYTES = Number(process.env.MAX_UPLOAD_BYTES || 4 * 1024 * 1024) + 256 * 1024;
+// Keep the Netlify proxy limit in source instead of a build-time environment
+// variable. Next.js can copy server route configuration into its webpack
+// cache, where Netlify's secret scanner may incorrectly flag the setting.
+// The backend still enforces MAX_UPLOAD_BYTES independently.
+const MAX_BODY_BYTES = 4 * 1024 * 1024 + 256 * 1024;
 const allowedMethods = new Set(["GET", "POST", "PATCH"]);
 const allowedPrefixes = ["predict", "inspections", "dashboard/summary", "monitoring/inference", "api/complaints", "public/map", "ready", "health", "live"];
 
