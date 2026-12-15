@@ -20,7 +20,10 @@ test("user and administrator Firebase login pages are served", async () => {
   for (const role of ["user", "admin"]) {
     const response = await fetch(`${baseUrl}/login/${role}`);
     assert.equal(response.status, 200, `${role} login page returned ${response.status}`);
-    assert.match(await response.text(), /Continue with Google/);
+    const html = await response.text();
+    assert.match(html, /Email/);
+    assert.match(html, /Google/);
+    assert.match(html, /Phone/);
   }
 });
 

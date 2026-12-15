@@ -18,13 +18,13 @@ export default function LoginChoicePage() {
             </div>
           </div>
           <p className="mt-4 max-w-xl text-sm leading-6 text-muted-foreground">
-            Continue with the account type that matches your RoadSight work. Administrator permissions are verified by the server.
+            Choose the account type that matches your RoadSight work, then sign in with email, Google, or phone. Administrator permissions are verified by the server.
           </p>
           <div className="mt-8 grid gap-4 sm:grid-cols-2">
             <LoginChoice href="/login/user" icon={<UserRound className="size-5" />} title="User login" description="Create inspections, analyze complaints, and view workspace information." />
             <LoginChoice href="/login/admin" icon={<BriefcaseBusiness className="size-5" />} title="Administrator login" description="Manage privileged review and administration tasks." />
           </div>
-          <p className="mt-6 text-xs text-muted-foreground">Sign-in is secured by Google Firebase Authentication.</p>
+          <p className="mt-6 text-xs text-muted-foreground">Sign-in methods are secured by Firebase Authentication.</p>
         </section>
       </div>
     </main>

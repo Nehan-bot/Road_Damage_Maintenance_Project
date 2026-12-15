@@ -15,7 +15,7 @@ Model outputs are estimates. A qualified person must verify road conditions and 
 - **Maps:** GPS coordinates are collected only when provided by the device/user. The priority map only plots records with coordinates.
 - **Human review:** authorized reviewers can confirm, correct, or flag inspection and complaint records for follow-up. Review outcomes are stored separately from model predictions.
 - **Monitoring:** MLflow records inference latency, detection counts, confidence summaries, and model/runtime metadata. These metrics are operational signals, not accuracy measurements.
-- **Access control:** Google sign-in through Firebase Authentication. Next.js exchanges the Firebase ID token for an HttpOnly session cookie, assigns only server-verified roles, and signs a short-lived internal token for FastAPI. FastAPI independently validates the service token.
+- **Access control:** Email/password, Google, and phone sign-in through Firebase Authentication. Next.js exchanges a verified Firebase ID token for an HttpOnly session cookie, assigns only server-verified roles, and signs a short-lived internal token for FastAPI. FastAPI independently validates the service token.
 - **Durable deployment:** PostgreSQL stores records; Docker volumes persist PostgreSQL data, uploaded images, and MLflow runs/artifacts.
 
 ## Architecture
@@ -53,11 +53,12 @@ Use Python 3.12 and Node.js 22. Login is required in development and production.
 
 ### Configure Firebase for local development
 
-1. In Firebase Console, create/select a project, add a **Web app**, and enable **Google** under **Authentication → Sign-in method**.
-2. Add `localhost` to **Authentication → Settings → Authorized domains**.
-3. Copy the Web app's API key, Auth domain, Project ID, and App ID into `frontend/.env.local` using the `NEXT_PUBLIC_FIREBASE_*` variable names shown in `.env.example`. These values identify the web app; they are not service-account credentials.
-4. Give the Next.js server Firebase Admin credentials. Locally, either sign in with Google Cloud Application Default Credentials (`gcloud auth application-default login`) or set `FIREBASE_SERVICE_ACCOUNT_JSON` to a private service-account JSON value in your local environment. Never commit that private key or put it in a `NEXT_PUBLIC_` variable.
-5. Set `FIREBASE_PROJECT_ID` and put your verified Google account email in `AUTH_ADMIN_EMAILS` for administrator access. Other verified Google accounts receive normal inspector access. The admin page checks authorization on the server; choosing “Administrator” in the UI does not grant that role.
+1. In Firebase Console, create/select a project and add a **Web app**.
+2. Enable **Email/Password**, **Google**, and **Phone** under **Authentication → Sign-in method**.
+3. Add `localhost` and each deployed hostname to **Authentication → Settings → Authorized domains**. Phone sign-in uses reCAPTCHA and SMS; for local development, configure Firebase test phone numbers or test from a deployed, authorized domain.
+4. Copy the Web app's API key, Auth domain, Project ID, and App ID into `frontend/.env.local` using the `NEXT_PUBLIC_FIREBASE_*` variable names shown in `.env.example`. These values identify the web app; they are not service-account credentials.
+5. Give the Next.js server Firebase Admin credentials. Locally, either sign in with Google Cloud Application Default Credentials (`gcloud auth application-default login`) or set `FIREBASE_SERVICE_ACCOUNT_JSON` to a private service-account JSON value in your local environment. Never commit that private key or put it in a `NEXT_PUBLIC_` variable.
+6. Set `FIREBASE_PROJECT_ID` and put the verified email for administrator accounts in `AUTH_ADMIN_EMAILS`. Other authenticated accounts receive normal inspector access. Email/password accounts must verify their email first; phone accounts are verified by SMS. The admin page checks authorization on the server; choosing “Administrator” in the UI does not grant that role.
 
 The **Stay signed in** checkbox creates a server session that can last up to 14 days. When it is unchecked, the cookie is browser-session scoped and the server session expires after 8 hours. Signing out clears the HttpOnly session cookie.
 
@@ -99,12 +100,12 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000). Frontend calls use the same-origin `/api/backend` proxy. For local development the proxy forwards to `http://127.0.0.1:8000` by default. To change it, set `BACKEND_INTERNAL_URL` in the frontend process environment and restart Next.js.
 
-The landing page's **Get started** button opens the role chooser. Use **User login** for normal inspection access and **Administrator login** for an email configured in `AUTH_ADMIN_EMAILS` or a trusted Firebase admin custom claim. The server verifies every session before proxying a request to FastAPI.
+The landing page's **Get started** button opens the role chooser. Both login pages offer email/password, Google, and phone sign-in. New email accounts receive a verification email; password reset is also available. Phone login sends an SMS code after reCAPTCHA verification. Use **Administrator login** for an account configured in `AUTH_ADMIN_EMAILS` or with a trusted Firebase admin custom claim. The server verifies every session before proxying a request to FastAPI.
 
 ## Deploy with Docker Compose
 
 1. Copy `.env.example` to `.env` and replace every placeholder. Keep `.env` private.
-2. Configure the Firebase web app values in `.env` and set `FIREBASE_PROJECT_ID`. Enable Google sign-in and add the public hostname under Firebase Authentication's authorized domains. Set `AUTH_ADMIN_EMAILS` to at least one administrator account.
+2. Configure the Firebase web app values in `.env` and set `FIREBASE_PROJECT_ID`. Enable Email/Password, Google, and Phone sign-in, and add the public hostname under Firebase Authentication's authorized domains. Set `AUTH_ADMIN_EMAILS` to at least one administrator account.
 3. For local Docker Compose, set `FIREBASE_SERVICE_ACCOUNT_JSON` to a single-line service-account JSON secret. For Google Cloud Run, use Application Default Credentials and grant the web service account Firebase Authentication user-verification permissions. Store server credentials in the platform secret manager; never commit them.
 4. Generate independent random hexadecimal values for `INTERNAL_API_SECRET` and `POSTGRES_PASSWORD` (for example, `python -c "import secrets; print(secrets.token_hex(32))"`). Hex avoids URL parsing problems in the PostgreSQL connection string. Keep secrets in the deployment platform's secret store rather than a checked-in file.
 5. Put the trained artifacts in the expected directories, or set `MODEL_EXPERIMENTS_DIR` and `NLP_MODEL_DIR` to their host locations. Do not commit the model files.
@@ -122,16 +123,16 @@ The default Compose setup uses PostgreSQL 17 and MLflow 3.18.0. It publishes onl
 
 ### Firebase roles and access control
 
-Firebase verifies Google identity. The Next.js server verifies the Firebase ID token and exchanges it for a secure, HttpOnly session cookie. FastAPI never trusts a role supplied by browser JavaScript: Next.js signs a short-lived internal token with the verified Firebase UID and server-assigned role, and FastAPI verifies that token independently. Role assignment uses Firebase custom claims or verified email allowlists:
+Firebase verifies the user's email/password, Google identity, or phone number. Email/password accounts must verify their email address first. The Next.js server verifies the Firebase ID token and exchanges it for a secure, HttpOnly session cookie. FastAPI never trusts a role supplied by browser JavaScript: Next.js signs a short-lived internal token with the verified Firebase UID and server-assigned role, and FastAPI verifies that token independently. Role assignment uses Firebase custom claims or verified email allowlists:
 
 | Allowlist | Role | Capabilities |
 | --- | --- | --- |
 | `AUTH_ADMIN_EMAILS` or trusted `admin` claim | admin | inspect, view, monitor, review, administer |
 | `AUTH_REVIEWER_EMAILS` or trusted `reviewer` claim | reviewer | inspect, view, monitor, review records |
 | `AUTH_INSPECTOR_EMAILS` or trusted `inspector` claim | inspector | create inspections and complaints, view workspace data |
-| any other verified Google account | inspector | create inspections and complaints, view workspace data |
+| any other authenticated account, including verified phone accounts | inspector | create inspections and complaints, view workspace data |
 
-Reviewers and admins can read complaint history and submit review decisions. Inspection uploads require inspector, reviewer, or admin role. Configure the lists with exact verified Google email addresses. For larger deployments, use Firebase custom claims managed by a trusted Admin SDK service; never let a browser edit its own role. Enable MFA and account lifecycle policy in Firebase Authentication where appropriate.
+Reviewers and admins can read complaint history and submit review decisions. Inspection uploads require inspector, reviewer, or admin role. Configure the lists with exact verified email addresses. Phone-only accounts can receive elevated roles only through trusted Firebase custom claims. For larger deployments, use custom claims managed by a trusted Admin SDK service; never let a browser edit its own role. Enable MFA and account lifecycle policy in Firebase Authentication where appropriate.
 
 The Firebase session cookie stays HttpOnly and is not readable by browser JavaScript. The Next.js server creates a five-minute HS256 token for FastAPI using `INTERNAL_API_SECRET`; both services must have the same value. FastAPI validates issuer, audience, expiry, signature, and role. Production startup fails if the internal signing secret is absent, too short, or still the local default.
 

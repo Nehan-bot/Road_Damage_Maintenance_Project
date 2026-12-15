@@ -53,14 +53,20 @@ export async function POST(request: NextRequest, context: RouteContext) {
   try {
     const auth = getFirebaseAdminAuth();
     const decoded = await auth.verifyIdToken(idToken, true);
-    if (decoded.email_verified !== true || typeof decoded.email !== "string") {
-      return invalidRequest("Use a verified Google account to sign in.", 403);
+    const hasVerifiedEmail =
+      decoded.email_verified === true && typeof decoded.email === "string";
+    const hasPhoneNumber = typeof decoded.phone_number === "string";
+    if (!hasVerifiedEmail && !hasPhoneNumber) {
+      return invalidRequest(
+        "Sign in with a verified email address or a verified phone number.",
+        403
+      );
     }
 
     const role = getRoadSightRole(decoded);
     if (requestedRole === "admin" && role !== "admin") {
       return invalidRequest(
-        "This Google account is not approved for administrator access. Ask the project administrator to add it to AUTH_ADMIN_EMAILS or assign a Firebase admin claim.",
+        "This account is not approved for administrator access. Ask the project administrator to add its verified email to AUTH_ADMIN_EMAILS or assign a trusted Firebase admin claim.",
         403
       );
     }

@@ -93,12 +93,23 @@ function getPageTitle(pathname: string) {
 }
 
 function subscribeTheme(onStoreChange: () => void) {
+  const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
+  const onSystemThemeChange = () => {
+    try {
+      const stored = localStorage.getItem(THEME_KEY);
+      if (stored !== "dark" && stored !== "light") onStoreChange();
+    } catch {
+      onStoreChange();
+    }
+  };
   window.addEventListener("storage", onStoreChange);
   window.addEventListener("roadsight-theme-change", onStoreChange);
+  systemTheme.addEventListener("change", onSystemThemeChange);
 
   return () => {
     window.removeEventListener("storage", onStoreChange);
     window.removeEventListener("roadsight-theme-change", onStoreChange);
+    systemTheme.removeEventListener("change", onSystemThemeChange);
   };
 }
 
@@ -108,17 +119,15 @@ function getThemeSnapshot(): Theme {
     if (stored === "dark" || stored === "light") {
       return stored;
     }
-    if (
-      stored === "system" &&
-      window.matchMedia("(prefers-color-scheme: dark)").matches
-    ) {
-      return "dark";
-    }
+    return window.matchMedia("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light";
   } catch {
-    // Continue with light theme if storage is unavailable.
+    // Follow the system theme if storage is unavailable.
+    return window.matchMedia("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light";
   }
-
-  return "light";
 }
 
 function getServerThemeSnapshot(): Theme {

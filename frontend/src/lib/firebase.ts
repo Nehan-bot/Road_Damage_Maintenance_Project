@@ -2,12 +2,20 @@
 
 import { getApp, getApps, initializeApp } from "firebase/app";
 import {
+  createUserWithEmailAndPassword,
   GoogleAuthProvider,
   getAuth,
   inMemoryPersistence,
+  RecaptchaVerifier,
+  sendEmailVerification,
+  sendPasswordResetEmail,
   setPersistence,
+  signInWithEmailAndPassword,
+  signInWithPhoneNumber,
   signInWithPopup,
   signOut,
+  type ConfirmationResult,
+  type User,
 } from "firebase/auth";
 
 const firebaseConfig = {
@@ -17,7 +25,7 @@ const firebaseConfig = {
   appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
 };
 
-function getFirebaseAuth() {
+export function getFirebaseAuth() {
   if (Object.values(firebaseConfig).some((value) => !value)) {
     throw new Error(
       "Firebase is not configured. Add the NEXT_PUBLIC_FIREBASE values from your Firebase web app settings."
@@ -28,31 +36,91 @@ function getFirebaseAuth() {
   return getAuth(app);
 }
 
-export async function signInWithGoogle(
+async function createRoadSightSession(
+  user: User,
   requestedRole: "user" | "admin",
   staySignedIn: boolean
 ) {
   const auth = getFirebaseAuth();
+  try {
+    const idToken = await user.getIdToken(true);
+    const response = await fetch("/api/auth/session", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken, requestedRole, staySignedIn }),
+    });
 
-  // The server-side HttpOnly cookie is authoritative. Keep the Firebase SDK
-  // credential in memory only and let the checkbox control the server session.
-  await setPersistence(auth, inMemoryPersistence);
-  const credential = await signInWithPopup(auth, new GoogleAuthProvider());
-  const idToken = await credential.user.getIdToken(true);
-
-  const response = await fetch("/api/auth/session", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ idToken, requestedRole, staySignedIn }),
-  });
-
-  const result = (await response.json()) as { detail?: string; role?: string };
-  if (!response.ok) {
+    const result = (await response.json()) as { detail?: string; role?: string };
+    if (!response.ok) {
+      throw new Error(result.detail || "Could not create a secure sign-in session.");
+    }
+    return result;
+  } finally {
+    // The HttpOnly server cookie is the durable session; do not retain a
+    // second, JavaScript-readable Firebase session in the browser.
     await signOut(auth);
-    throw new Error(result.detail || "Could not create a secure sign-in session.");
   }
+}
 
-  await signOut(auth);
-  return result;
+async function prepareAuth() {
+  const auth = getFirebaseAuth();
+  await setPersistence(auth, inMemoryPersistence);
+  return auth;
+}
+
+export async function signInWithGoogle(
+  requestedRole: "user" | "admin",
+  staySignedIn: boolean
+) {
+  const auth = await prepareAuth();
+  const credential = await signInWithPopup(auth, new GoogleAuthProvider());
+  return createRoadSightSession(credential.user, requestedRole, staySignedIn);
+}
+
+export async function signInWithEmail(
+  email: string,
+  password: string,
+  requestedRole: "user" | "admin",
+  staySignedIn: boolean
+) {
+  const auth = await prepareAuth();
+  const credential = await signInWithEmailAndPassword(auth, email, password);
+  if (!credential.user.emailVerified) {
+    await signOut(auth);
+    throw new Error("Verify your email address using the link we sent before signing in.");
+  }
+  return createRoadSightSession(credential.user, requestedRole, staySignedIn);
+}
+
+export async function registerWithEmail(email: string, password: string) {
+  const auth = await prepareAuth();
+  const credential = await createUserWithEmailAndPassword(auth, email, password);
+  try {
+    await sendEmailVerification(credential.user);
+  } finally {
+    await signOut(auth);
+  }
+}
+
+export async function resetEmailPassword(email: string) {
+  await sendPasswordResetEmail(getFirebaseAuth(), email);
+}
+
+export async function requestPhoneCode(
+  phoneNumber: string,
+  verifier: RecaptchaVerifier
+): Promise<ConfirmationResult> {
+  const auth = await prepareAuth();
+  return signInWithPhoneNumber(auth, phoneNumber, verifier);
+}
+
+export async function confirmPhoneCode(
+  confirmation: ConfirmationResult,
+  code: string,
+  requestedRole: "user" | "admin",
+  staySignedIn: boolean
+) {
+  const credential = await confirmation.confirm(code);
+  return createRoadSightSession(credential.user, requestedRole, staySignedIn);
 }

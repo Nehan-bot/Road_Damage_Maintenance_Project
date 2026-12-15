@@ -38,7 +38,10 @@ async function proxyBackend(request: NextRequest, context: { params: Promise<{ p
     const claims = await getFirebaseAdminAuth().verifySessionCookie(sessionCookie, true);
     identity = {
       sub: claims.uid,
-      email: typeof claims.email === "string" ? claims.email : "",
+      email:
+        claims.email_verified === true && typeof claims.email === "string"
+          ? claims.email
+          : "",
       role: getRoadSightRole(claims),
     };
   } catch (error) {

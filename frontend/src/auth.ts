@@ -54,9 +54,10 @@ export function getRoadSightRole(token: DecodedIdToken):
   | "reviewer"
   | "admin" {
   const email = typeof token.email === "string" ? token.email.toLowerCase() : "";
+  const verifiedEmail = token.email_verified === true;
   const claimsRole = token.role;
   const matches = (variable: string) =>
-    (process.env[variable] || "")
+    verifiedEmail && (process.env[variable] || "")
       .split(",")
       .map((value) => value.trim().toLowerCase())
       .filter(Boolean)
