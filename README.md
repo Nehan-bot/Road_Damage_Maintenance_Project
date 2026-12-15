@@ -100,7 +100,7 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000). Frontend calls use the same-origin `/api/backend` proxy. For local development the proxy forwards to `http://127.0.0.1:8000` by default. To change it, set `BACKEND_INTERNAL_URL` in the frontend process environment and restart Next.js.
 
-The landing page's **Get started** button opens the role chooser. Both login pages offer email/password, Google, and phone sign-in. New email accounts receive a verification email; password reset is also available. Phone login sends an SMS code after reCAPTCHA verification. Use **Administrator login** for an account configured in `AUTH_ADMIN_EMAILS` or with a trusted Firebase admin custom claim. The server verifies every session before proxying a request to FastAPI.
+The landing page's **Get started** button opens a sign-in dialog over the landing page. It defaults to user sign-in, with an administrator sign-in link for approved staff. Email/password, Google, and phone sign-in are available. New email accounts receive a verification email; password reset is also available. Phone login sends an SMS code after reCAPTCHA verification. The server verifies every session before proxying a request to FastAPI.
 
 ## Deploy with Docker Compose
 

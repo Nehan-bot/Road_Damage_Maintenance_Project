@@ -6,6 +6,9 @@ const baseUrl = process.env.ROADSIGHT_BASE_URL || "http://127.0.0.1:3000";
 test("landing page responds", async () => {
   const response = await fetch(baseUrl, { redirect: "manual" });
   assert.ok(response.status >= 200 && response.status < 400, `landing page returned ${response.status}`);
+  const html = await response.text();
+  assert.match(html, /id="roadsight-login-modal"/);
+  assert.match(html, /data-open-login/);
 });
 
 test("dashboard is either reachable locally or protected by sign-in", async () => {

@@ -26,9 +26,12 @@ const firebaseConfig = {
 };
 
 export function getFirebaseAuth() {
-  if (Object.values(firebaseConfig).some((value) => !value)) {
+  const missingSettings = Object.entries(firebaseConfig)
+    .filter(([, value]) => !value)
+    .map(([key]) => `NEXT_PUBLIC_FIREBASE_${key.replace(/[A-Z]/g, (letter) => `_${letter}`).toUpperCase()}`);
+  if (missingSettings.length) {
     throw new Error(
-      "Firebase is not configured. Add the NEXT_PUBLIC_FIREBASE values from your Firebase web app settings."
+      `Firebase client configuration is incomplete. Missing ${missingSettings.join(", ")}. Restart the frontend after updating frontend/.env.local.`
     );
   }
 

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, BriefcaseBusiness } from "lucide-react";
 
 import FirebaseLoginForm from "@/components/firebase-login-form";
 
@@ -14,6 +14,9 @@ export default function UserLoginPage() {
           <p className="mt-2 text-sm text-muted-foreground">Sign in to access road inspection and complaint tools.</p>
         </div>
         <FirebaseLoginForm role="user" />
+        <Link href="/login/admin" className="mt-5 inline-flex items-center gap-2 text-xs font-medium text-muted-foreground transition hover:text-foreground">
+          <BriefcaseBusiness className="size-3.5" /> Administrator sign-in
+        </Link>
       </section>
     </main>
   );

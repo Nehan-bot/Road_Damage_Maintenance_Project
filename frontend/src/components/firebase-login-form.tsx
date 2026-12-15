@@ -58,10 +58,35 @@ export default function FirebaseLoginForm({ role }: FirebaseLoginFormProps) {
   );
 
   function showError(cause: unknown, fallback: string) {
+    if (cause && typeof cause === "object" && "code" in cause) {
+      const code = String((cause as { code?: unknown }).code || "");
+      const messages: Record<string, string> = {
+        "auth/operation-not-allowed": "This sign-in method is disabled in Firebase Console. Enable Email/Password, Google, or Phone under Authentication → Sign-in method.",
+        "auth/admin-restricted-operation": "Firebase is not allowing this sign-in method. Check the provider settings in Firebase Console.",
+        "auth/unauthorized-domain": "This website domain is not authorized. Add the current hostname under Firebase Authentication → Settings → Authorized domains.",
+        "auth/invalid-api-key": "The Firebase web API key is invalid. Recheck the web app settings in frontend/.env.local, then restart Next.js.",
+        "auth/network-request-failed": "Firebase could not be reached. Check your network connection and Firebase availability.",
+        "auth/invalid-credential": "The email or password is incorrect, or the account uses a different sign-in method.",
+        "auth/popup-blocked": "The browser blocked the Google sign-in popup. Allow popups for this site and try again.",
+        "auth/popup-closed-by-user": "The Google sign-in window was closed before authentication finished.",
+        "auth/too-many-requests": "Firebase temporarily limited sign-in attempts. Wait a little, then try again.",
+      };
+      if (messages[code]) {
+        setError(messages[code]);
+        return;
+      }
+    }
     setError(cause instanceof Error ? cause.message : fallback);
   }
 
   function enterDashboard() {
+    if (window.parent !== window) {
+      window.parent.postMessage(
+        { type: "roadsight-authenticated" },
+        window.location.origin
+      );
+      return;
+    }
     router.replace("/dashboard");
     router.refresh();
   }

@@ -84,9 +84,16 @@ export async function POST(request: NextRequest, context: RouteContext) {
     });
     return response;
   } catch (error) {
-    console.error("Firebase sign-in session could not be created.", error);
+    const message = error instanceof Error ? error.message : "";
+    const credentialsUnavailable =
+      /could not load the default credentials|application default credentials|credential implementation.*failed/i.test(
+        message
+      );
+    console.error("Firebase sign-in session could not be created.", message);
     return invalidRequest(
-      "Firebase could not verify this sign-in. Check the Firebase project settings and server credentials.",
+      credentialsUnavailable
+        ? "Firebase client sign-in succeeded, but the RoadSight server has no Firebase Admin credentials. Configure Google Application Default Credentials or FIREBASE_SERVICE_ACCOUNT_JSON, then restart the frontend."
+        : "Firebase could not create the server session. Check that Firebase Authentication is enabled for this project, the server credentials match the Firebase project, and the frontend was restarted after its environment settings changed.",
       503
     );
   }
