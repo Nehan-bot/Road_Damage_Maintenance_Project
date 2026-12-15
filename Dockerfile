@@ -15,7 +15,7 @@ FROM python:3.12-slim AS tracking
 WORKDIR /mlflow
 RUN pip install --no-cache-dir mlflow==3.18.0
 EXPOSE 5000
-CMD ["mlflow", "server", "--host", "0.0.0.0", "--port", "5000", "--backend-store-uri", "sqlite:////mlflow/mlflow.db", "--default-artifact-root", "file:///mlflow/artifacts"]
+CMD ["mlflow", "server", "--host", "0.0.0.0", "--port", "5000", "--workers", "1", "--backend-store-uri", "sqlite:////mlflow/mlflow.db", "--default-artifact-root", "file:///mlflow/artifacts"]
 
 FROM node:22-alpine AS web-deps
 WORKDIR /app

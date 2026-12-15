@@ -328,6 +328,48 @@ export default function DashboardPage() {
     );
   };
 
+  const fetchMonitoringData = useCallback(async (showLoading = false) => {
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 8000);
+
+    if (showLoading) setMonitoringLoading(true);
+
+    try {
+      const response = await fetch(`${API_URL}/monitoring/inference`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        throw new Error("Could not load MLflow monitoring data.");
+      }
+
+      const data: MonitoringData = await response.json();
+
+      if (
+        typeof data.total_runs !== "number" ||
+        !Array.isArray(data.recent_runs) ||
+        !data.class_distribution
+      ) {
+        throw new Error("Invalid monitoring API response.");
+      }
+
+      setMonitoringError("");
+      setMonitoring(data);
+    } catch (error) {
+      setMonitoringError(
+        controller.signal.aborted
+          ? "MLflow monitoring did not respond within 8 seconds. Reconnecting automatically."
+          : error instanceof Error
+            ? error.message
+            : "Monitoring connection failed. Reconnecting automatically."
+      );
+    } finally {
+      window.clearTimeout(timeoutId);
+      setMonitoringLoading(false);
+    }
+  }, []);
+
   const fetchDashboardData = useCallback(async () => {
     const loadInspections = async () => {
       const controller = new AbortController();
@@ -367,48 +409,8 @@ export default function DashboardPage() {
       }
     };
 
-    const loadMonitoring = async () => {
-      const controller = new AbortController();
-      const timeoutId = window.setTimeout(() => controller.abort(), 8000);
-
-      try {
-        const response = await fetch(`${API_URL}/monitoring/inference`, {
-          cache: "no-store",
-          signal: controller.signal,
-        });
-
-        if (!response.ok) {
-          throw new Error("Could not load MLflow monitoring data.");
-        }
-
-        const data: MonitoringData = await response.json();
-
-        if (
-          typeof data.total_runs !== "number" ||
-          !Array.isArray(data.recent_runs) ||
-          !data.class_distribution
-        ) {
-          throw new Error("Invalid monitoring API response.");
-        }
-
-        setMonitoringError("");
-        setMonitoring(data);
-      } catch (error) {
-        setMonitoringError(
-          controller.signal.aborted
-            ? "MLflow monitoring did not respond within 8 seconds. Check the configured tracking service."
-            : error instanceof Error
-            ? error.message
-            : "Monitoring connection failed."
-        );
-      } finally {
-        window.clearTimeout(timeoutId);
-        setMonitoringLoading(false);
-      }
-    };
-
-    await Promise.all([loadInspections(), loadMonitoring()]);
-  }, []);
+    await Promise.all([loadInspections(), fetchMonitoringData()]);
+  }, [fetchMonitoringData]);
 
   const loadDashboard = useCallback(async (manual = false) => {
     if (manual) setRefreshing(true);
@@ -423,7 +425,10 @@ export default function DashboardPage() {
   }, [fetchDashboardData]);
 
   useEffect(() => {
-    void fetchDashboardData();
+    const initialLoad = window.setTimeout(() => {
+      void fetchDashboardData();
+    }, 0);
+    return () => window.clearTimeout(initialLoad);
   }, [fetchDashboardData]);
 
   useEffect(() => {
@@ -431,6 +436,14 @@ export default function DashboardPage() {
     const timer = window.setInterval(() => void fetchDashboardData(), refreshSeconds * 1000);
     return () => window.clearInterval(timer);
   }, [fetchDashboardData, refreshSeconds]);
+
+  useEffect(() => {
+    if (!monitoringError) return;
+    const retryTimer = window.setInterval(() => {
+      void fetchMonitoringData();
+    }, 15000);
+    return () => window.clearInterval(retryTimer);
+  }, [fetchMonitoringData, monitoringError]);
 
   const analytics = useMemo(() => {
     const classCounts = summary?.class_counts ?? Object.fromEntries(DAMAGE_CLASSES.map((name) => [name, 0]));
@@ -576,7 +589,15 @@ export default function DashboardPage() {
           </div>
         </aside>
 
-        <section className="min-w-0 flex-1">
+        <section className="relative isolate min-w-0 flex-1">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-0 bg-[url('/Assets/screen.jpeg')] bg-cover bg-center bg-fixed opacity-[0.13]"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-b from-background/75 via-background/85 to-background/95"
+          />
           {/* Header */}
           <header className="sticky top-0 z-30 flex min-h-[68px] items-center justify-between border-b border-border bg-background/85 px-4 backdrop-blur-xl sm:px-7 lg:px-9">
             <div className="flex items-center gap-3">
@@ -653,7 +674,7 @@ export default function DashboardPage() {
             </div>
           </header>
 
-          <div className="mx-auto max-w-[1600px] space-y-10 p-4 sm:p-7 lg:p-9">
+          <div className="relative z-10 mx-auto max-w-[1600px] space-y-10 p-4 sm:p-7 lg:p-9">
             {/* Hero */}
             <section className="animate-fade-in relative overflow-hidden rounded-[28px] border border-primary/15 bg-gradient-to-br from-primary/[0.12] via-card to-card p-6 shadow-sm sm:p-8 lg:p-10">
               <div className="pointer-events-none absolute -right-16 -top-24 size-72 rounded-full bg-primary/10 blur-3xl" />
@@ -973,10 +994,12 @@ export default function DashboardPage() {
                 action={
                   <Badge variant="outline" className="w-fit rounded-full px-3 py-1.5">
                     {monitoringLoading
-                      ? "Loading"
-                      : monitoring
-                        ? "Monitoring connected"
-                        : "Unavailable"}
+                      ? "Connecting"
+                      : monitoringError
+                        ? "Reconnecting"
+                        : monitoring
+                          ? "Monitoring connected"
+                          : "Unavailable"}
                   </Badge>
                 }
               />

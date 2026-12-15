@@ -83,10 +83,10 @@ On a fresh database the API creates the schema. Existing local SQLite records re
 In a second terminal:
 
 ```powershell
-python -m mlflow server --host 127.0.0.1 --port 5000 --backend-store-uri sqlite:///mlflow.db --default-artifact-root ./mlartifacts
+python -m mlflow server --host 127.0.0.1 --port 5000 --workers 1 --backend-store-uri sqlite:///mlflow.db --default-artifact-root ./mlartifacts
 ```
 
-The deployment image pins MLflow to **3.18.0**. Update the pin and deployment image together when adopting a later release; back up the tracking database and artifacts before upgrading.
+Keep this process running while the local backend is running. On Windows, use `--workers 1`; MLflow's multi-process worker startup is not supported reliably there. The deployment image pins MLflow to **3.18.0**, uses the persistent `mlflow_data` Docker volume, and restarts the tracking service after a failure. Update the pin and deployment image together when adopting a later release; back up the tracking database and artifacts before upgrading.
 
 ### Frontend
 
