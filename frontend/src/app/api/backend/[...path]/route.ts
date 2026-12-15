@@ -7,9 +7,9 @@ import {
   verifyRoadSightSession,
 } from "@/auth";
 
-const MAX_BODY_BYTES = Number(process.env.MAX_UPLOAD_BYTES || 10 * 1024 * 1024) + 256 * 1024;
+const MAX_BODY_BYTES = Number(process.env.MAX_UPLOAD_BYTES || 4 * 1024 * 1024) + 256 * 1024;
 const allowedMethods = new Set(["GET", "POST", "PATCH"]);
-const allowedPrefixes = ["predict", "inspections", "dashboard/summary", "monitoring/inference", "api/complaints", "ready", "health", "live"];
+const allowedPrefixes = ["predict", "inspections", "dashboard/summary", "monitoring/inference", "api/complaints", "public/map", "ready", "health", "live"];
 
 function internalToken(user: { sub: string; email: string; role: string }) {
   const secret = getSessionSecret();
@@ -27,22 +27,23 @@ async function proxyBackend(request: NextRequest, context: { params: Promise<{ p
   const pathText = path.join("/");
   if (!allowedPrefixes.some((prefix) => pathText === prefix || pathText.startsWith(`${prefix}/`))) return NextResponse.json({ detail: "Route is not available through this proxy" }, { status: 404 });
 
-  const sessionCookie = request.cookies.get(FIREBASE_SESSION_COOKIE)?.value;
-  if (!sessionCookie) {
-    return NextResponse.json({ detail: "Sign in with Firebase to continue." }, { status: 401 });
-  }
+  const publicMapRead = request.method === "GET" && pathText === "public/map";
+  let identity: { sub: string; email: string; role: string } | null = null;
+  if (!publicMapRead) {
+    const sessionCookie = request.cookies.get(FIREBASE_SESSION_COOKIE)?.value;
+    if (!sessionCookie) {
+      return NextResponse.json({ detail: "Sign in with Firebase to continue." }, { status: 401 });
+    }
 
-  let identity: { sub: string; email: string; role: string };
-  try {
-    identity = verifyRoadSightSession(sessionCookie);
-  } catch (error) {
-    console.warn("Firebase session was rejected by the backend proxy.", error);
-    const response = NextResponse.json({ detail: "Your sign-in expired. Sign in again to continue." }, { status: 401 });
-    response.cookies.delete(FIREBASE_SESSION_COOKIE);
-    return response;
+    try {
+      identity = verifyRoadSightSession(sessionCookie);
+    } catch (error) {
+      console.warn("Firebase session was rejected by the backend proxy.", error);
+      const response = NextResponse.json({ detail: "Your sign-in expired. Sign in again to continue." }, { status: 401 });
+      response.cookies.delete(FIREBASE_SESSION_COOKIE);
+      return response;
+    }
   }
-
-  const user = identity;
 
   let body: ArrayBuffer | undefined;
   if (request.method !== "GET") {
@@ -78,7 +79,7 @@ async function proxyBackend(request: NextRequest, context: { params: Promise<{ p
     const response = await fetch(target, {
       method: request.method,
       headers: {
-        authorization: `Bearer ${internalToken(user)}`,
+        ...(identity ? { authorization: `Bearer ${internalToken(identity)}` } : {}),
         ...(request.headers.get("content-type") ? { "content-type": request.headers.get("content-type")! } : {}),
       },
       body,

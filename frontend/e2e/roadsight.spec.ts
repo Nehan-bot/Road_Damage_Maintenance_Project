@@ -9,6 +9,28 @@ test("landing page responds", async () => {
   const html = await response.text();
   assert.match(html, /id="roadsight-login-modal"/);
   assert.match(html, /data-open-login/);
+  assert.match(html, /href="\/priority-map"/);
+});
+
+test("public priority map and anonymous summary are read-only", async () => {
+  const pageResponse = await fetch(`${baseUrl}/priority-map`, { redirect: "manual" });
+  assert.equal(pageResponse.status, 200, "public map page must not require sign-in");
+
+  const mapResponse = await fetch(`${baseUrl}/api/backend/public/map`);
+  assert.equal(mapResponse.status, 200, "anonymous map summaries must be readable");
+  const records = await mapResponse.json();
+  assert.ok(Array.isArray(records));
+  for (const record of records) {
+    assert.equal(record.filename, "Public maintenance report");
+    assert.equal("owner_uid" in record, false);
+    assert.equal("image_path" in record, false);
+  }
+
+  const privateMapResponse = await fetch(`${baseUrl}/api/backend/inspections?scope=map`);
+  assert.equal(privateMapResponse.status, 401, "the signed-in map API must remain protected");
+
+  const publicWriteResponse = await fetch(`${baseUrl}/api/backend/public/map`, { method: "POST" });
+  assert.equal(publicWriteResponse.status, 401, "public map access must not permit writes");
 });
 
 test("dashboard is either reachable locally or protected by sign-in", async () => {

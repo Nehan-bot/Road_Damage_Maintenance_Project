@@ -101,7 +101,7 @@ export default function PriorityMapPage() {
     const timeoutId = window.setTimeout(() => controller.abort(), 12000);
 
     try {
-      const response = await fetch(`${API_URL}/inspections?scope=map&limit=5000`, {
+      const response = await fetch(`${API_URL}/public/map?limit=5000`, {
         cache: "no-store",
         signal: controller.signal,
       });
@@ -220,17 +220,17 @@ export default function PriorityMapPage() {
   }, [inspections]);
 
   return (
-    <AppShell>
+    <AppShell publicMode>
       <div className="mx-auto max-w-[1550px] space-y-7">
 
         {/* PAGE HEADER */}
         <section className="animate-slide-up space-y-5">
           <Link
-            href="/dashboard"
+            href="/"
             className="group inline-flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-semibold text-muted-foreground shadow-sm transition hover:-translate-x-0.5 hover:border-primary/40 hover:text-primary"
           >
             <ArrowLeft className="size-4 transition-transform group-hover:-translate-x-1" />
-            Back to Dashboard
+            RoadSight home
           </Link>
 
           <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
@@ -245,8 +245,8 @@ export default function PriorityMapPage() {
               </h1>
 
               <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-                Explore inspection locations, identify damage categories
-                and review maintenance priorities geographically.
+                Browse anonymized road damage reports across all users.
+                Locations are rounded for privacy; this public map is read-only.
               </p>
             </div>
 
@@ -464,11 +464,11 @@ export default function PriorityMapPage() {
                     </p>
                     {inspections.length === 0 && (
                       <Link
-                        href="/inspections"
+                        href="/login/user"
                         className="mt-3 inline-flex items-center gap-2 text-xs font-semibold text-primary hover:underline"
                       >
                         <Camera className="size-4" />
-                        Create GPS inspection
+                        Sign in to submit an inspection
                       </Link>
                     )}
                   </div>

@@ -4,7 +4,6 @@ const protectedPrefixes = [
   "/dashboard",
   "/inspections",
   "/history",
-  "/priority-map",
   "/map",
   "/settings",
   "/complaints",
@@ -22,5 +21,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*", "/inspections/:path*", "/history/:path*", "/priority-map/:path*", "/map/:path*", "/settings/:path*", "/complaints/:path*"],
+  matcher: ["/dashboard/:path*", "/inspections/:path*", "/history/:path*", "/map/:path*", "/settings/:path*", "/complaints/:path*"],
 };

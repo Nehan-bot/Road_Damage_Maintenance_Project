@@ -88,8 +88,8 @@ export default function InspectionsPage() {
       return;
     }
 
-    if (file.size > 10 * 1024 * 1024) {
-      setError("Image is too large. Maximum size is 10 MB.");
+    if (file.size > 4 * 1024 * 1024) {
+      setError("Image is too large. Maximum size is 4 MB.");
       return;
     }
 
@@ -252,7 +252,7 @@ export default function InspectionsPage() {
                 Inspect a road image
               </CardTitle>
               <CardDescription>
-                JPG, PNG or other supported image formats · Maximum 10 MB
+                JPG, PNG or other supported image formats · Maximum 4 MB
               </CardDescription>
             </CardHeader>
 

@@ -13,9 +13,10 @@ CMD ["sh", "-c", "alembic -c backend/migrations/alembic.ini upgrade head && uvic
 
 FROM python:3.12-slim AS tracking
 WORKDIR /mlflow
-RUN pip install --no-cache-dir mlflow==3.18.0
+RUN pip install --no-cache-dir mlflow==3.18.0 boto3==1.44.23 "psycopg[binary]>=3.2,<4"
+ENV MLFLOW_BACKEND_STORE_URI=sqlite:////mlflow/mlflow.db MLFLOW_ARTIFACT_ROOT=file:///mlflow/artifacts
 EXPOSE 5000
-CMD ["mlflow", "server", "--host", "0.0.0.0", "--port", "5000", "--workers", "1", "--allowed-hosts", "mlflow:5000,localhost,127.0.0.1:5000,127.0.0.1", "--backend-store-uri", "sqlite:////mlflow/mlflow.db", "--default-artifact-root", "file:///mlflow/artifacts"]
+CMD ["sh", "-c", "mlflow server --host 0.0.0.0 --port 5000 --workers 1 --allowed-hosts mlflow:5000,localhost,127.0.0.1:5000,127.0.0.1 --backend-store-uri \"$MLFLOW_BACKEND_STORE_URI\" --default-artifact-root \"$MLFLOW_ARTIFACT_ROOT\""]
 
 FROM node:24-alpine AS web-deps
 WORKDIR /app

@@ -13,7 +13,7 @@ import joblib
 import numpy as np
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from PIL import Image, UnidentifiedImageError
 PIL_IMAGE_OPEN = Image.open
 from pydantic import BaseModel, Field
@@ -42,7 +42,12 @@ from backend.mlflow_monitoring import (
     log_inference_run,
     get_inference_monitoring_summary,
 )
-from backend.storage import SessionLocal
+from backend.storage import (
+    SessionLocal,
+    load_image_object,
+    save_image_object,
+    validate_image_storage_configuration,
+)
 
 # ---------------------------------------------------------
 # APPLICATION CONFIGURATION
@@ -65,7 +70,7 @@ PRIORITY_MODEL_PATH = Path(os.getenv(
     str(PROJECT_ROOT / "experiments" / "random_forest" / "random_forest_priority.joblib"),
 ))
 NLP_MODELS_REQUIRED = os.getenv("NLP_MODELS_REQUIRED", "false").lower() in {"1", "true", "yes"}
-MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(10 * 1024 * 1024)))
+MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(4 * 1024 * 1024)))
 MAX_IMAGE_PIXELS = int(os.getenv("MAX_IMAGE_PIXELS", str(40_000_000)))
 
 CLASS_NAMES = {
@@ -116,6 +121,7 @@ if os.getenv("NODE_ENV") != "production":
 def startup_event():
     init_db()
     validate_auth_configuration()
+    validate_image_storage_configuration()
     load_core_models()
     startup_complaints()
 
@@ -403,6 +409,36 @@ def readiness():
     return {"status": "ready", "components": components}
 
 
+@app.get("/public/map")
+def public_damage_map(limit: int = Query(default=5000, ge=1, le=5000)):
+    """Return anonymous, read-only map summaries with rounded coordinates."""
+    public_records = []
+    for record in list_shared_map_inspections(limit=limit):
+        latitude = record.get("latitude")
+        longitude = record.get("longitude")
+        if latitude is None or longitude is None:
+            continue
+        public_records.append(
+            {
+                "id": record["id"],
+                "filename": "Public maintenance report",
+                "created_at": str(record["created_at"])[:10],
+                "detection_count": record["detection_count"],
+                "priority": record["priority"],
+                "latitude": round(float(latitude), 3),
+                "longitude": round(float(longitude), 3),
+                "detections": [
+                    {
+                        "class_name": item["class_name"],
+                        "confidence": round(float(item.get("confidence", 0.0)), 3),
+                    }
+                    for item in record.get("detections", [])
+                ],
+            }
+        )
+    return public_records
+
+
 # ---------------------------------------------------------
 # ROAD DAMAGE PREDICTION + GPS + MLFLOW
 # ---------------------------------------------------------
@@ -510,15 +546,13 @@ async def predict(
     # -----------------------------------------------------
 
     stored_filename = f"{uuid.uuid4().hex}.jpg"
-    stored_image_path = UPLOAD_DIR / stored_filename
-
-    image.save(
-        stored_image_path,
-        format="JPEG",
-        quality=95,
+    image_buffer = io.BytesIO()
+    image.save(image_buffer, format="JPEG", quality=95)
+    relative_image_path = save_image_object(
+        stored_filename,
+        image_buffer.getvalue(),
+        UPLOAD_DIR,
     )
-
-    relative_image_path = stored_filename
 
     # -----------------------------------------------------
     # SAVE INSPECTION + GPS COORDINATES IN SQLITE
@@ -706,23 +740,19 @@ def inspection_image(
             detail="No saved image is available for this inspection.",
         )
 
-    image_name = Path(image_path).name
-    full_path = (UPLOAD_DIR / image_name).resolve()
+    try:
+        image_content = load_image_object(image_path, UPLOAD_DIR)
+    except Exception as error:
+        logger.exception("Could not read image for inspection %s", inspection_id)
+        raise HTTPException(status_code=503, detail="Image storage is unavailable.") from error
 
-    if not full_path.is_relative_to(UPLOAD_DIR.resolve()):
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid image path.",
-        )
-
-    if not full_path.is_file():
+    if image_content is None:
         raise HTTPException(
             status_code=404,
             detail="Saved image file was not found.",
         )
 
-    return FileResponse(
-        full_path,
+    return Response(
+        content=image_content,
         media_type="image/jpeg",
-        filename=inspection["filename"],
     )

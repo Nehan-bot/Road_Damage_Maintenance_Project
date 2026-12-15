@@ -17,11 +17,11 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
   ClipboardList,
-  Bell,
   Camera,
   ChevronDown,
   Clock3,
   LayoutDashboard,
+  LogIn,
   MapPin,
   Menu,
   Moon,
@@ -33,6 +33,7 @@ import {
 
 type AppShellProps = {
   children: ReactNode;
+  publicMode?: boolean;
 };
 
 type Theme = "light" | "dark";
@@ -134,7 +135,7 @@ function getServerThemeSnapshot(): Theme {
   return "light";
 }
 
-function AppShellContent({ children }: AppShellProps) {
+function AppShellContent({ children, publicMode = false }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
 
@@ -228,6 +229,10 @@ function AppShellContent({ children }: AppShellProps) {
     [pathname]
   );
 
+  const visibleNavigation = publicMode
+    ? NAVIGATION.filter((item) => item.href === "/priority-map")
+    : NAVIGATION;
+
   const sidebar = (
     <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
       {/* Brand */}
@@ -275,7 +280,7 @@ function AppShellContent({ children }: AppShellProps) {
         </p>
 
         <nav className="space-y-1.5">
-          {NAVIGATION.map((item) => {
+          {visibleNavigation.map((item) => {
             const Icon = item.icon;
             const active = isActive(item.href);
 
@@ -310,22 +315,19 @@ function AppShellContent({ children }: AppShellProps) {
           })}
         </nav>
 
-        <div className="mt-9 rounded-2xl border border-white/[0.07] bg-white/[0.035] p-4">
-          <div className="flex items-center gap-2">
-            <span className="size-2 rounded-full bg-emerald-400" />
-            <span className="text-xs font-semibold text-slate-200">
-              Workspace
-            </span>
-          </div>
-
-          <p className="mt-2 text-[10px] leading-5 text-slate-500">
-            RoadSight AI inspection and maintenance platform.
-          </p>
-        </div>
+        {publicMode && (
+          <Link
+            href="/login/user"
+            className="mt-9 inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-sidebar-primary px-3 text-xs font-semibold text-sidebar-primary-foreground transition hover:opacity-90"
+          >
+            <LogIn className="size-4" />
+            Sign in to report damage
+          </Link>
+        )}
       </div>
 
       {/* Sidebar footer */}
-      <div className="shrink-0 border-t border-white/[0.07] p-4">
+      {!publicMode && <div className="shrink-0 border-t border-sidebar-border p-4">
         <div className="flex items-center gap-3 rounded-xl px-2 py-2">
           <div className="flex size-9 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-blue-600 text-xs font-bold text-white">
             RS
@@ -342,7 +344,7 @@ function AppShellContent({ children }: AppShellProps) {
 
           <ShieldCheck className="size-4 text-emerald-400" />
         </div>
-      </div>
+      </div>}
     </div>
   );
 
@@ -384,7 +386,7 @@ function AppShellContent({ children }: AppShellProps) {
 
             <div className="min-w-0">
               <p className="truncate text-sm font-bold">
-                {getPageTitle(pathname)}
+                {publicMode ? "Public damage map" : getPageTitle(pathname)}
               </p>
 
               <p className="hidden text-[10px] text-muted-foreground sm:block">
@@ -394,13 +396,6 @@ function AppShellContent({ children }: AppShellProps) {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
-            <div className="hidden items-center gap-2 rounded-full border border-border bg-card px-3 py-2 sm:flex">
-              <span className="size-2 rounded-full bg-emerald-500" />
-              <span className="text-[11px] font-semibold text-muted-foreground">
-                RoadSight workspace
-              </span>
-            </div>
-
             {/* Theme toggle */}
             <button
               type="button"
@@ -420,19 +415,15 @@ function AppShellContent({ children }: AppShellProps) {
               )}
             </button>
 
-            {/* Notifications */}
-            <button
-              type="button"
-              title="Notifications"
-              aria-label="Notifications"
-              className="relative flex size-10 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
-            >
-              <Bell className="size-[18px]" />
-              <span className="absolute right-2 top-2 size-1.5 rounded-full bg-blue-500" />
-            </button>
-
-            {/* Profile */}
-            <div className="relative">
+            {publicMode ? (
+              <Link
+                href="/login/user"
+                className="inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground transition hover:opacity-90"
+              >
+                <LogIn className="size-4" />
+                Sign in
+              </Link>
+            ) : <div className="relative">
               <button
                 type="button"
                 onClick={() => setProfileOpen((value) => !value)}
@@ -482,7 +473,7 @@ function AppShellContent({ children }: AppShellProps) {
                   </div>
                 </>
               )}
-            </div>
+            </div>}
           </div>
         </header>
 
@@ -499,7 +490,7 @@ function AppShellContent({ children }: AppShellProps) {
   );
 }
 
-export default function AppShell({ children }: AppShellProps) {
+export default function AppShell({ children, publicMode = false }: AppShellProps) {
   return (
     <Suspense
       fallback={
@@ -508,7 +499,7 @@ export default function AppShell({ children }: AppShellProps) {
         </div>
       }
     >
-      <AppShellContent>{children}</AppShellContent>
+      <AppShellContent publicMode={publicMode}>{children}</AppShellContent>
     </Suspense>
   );
 }

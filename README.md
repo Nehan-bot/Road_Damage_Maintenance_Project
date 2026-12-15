@@ -98,7 +98,7 @@ npm ci
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Frontend calls use the same-origin `/api/backend` proxy. For local development the proxy forwards to `http://127.0.0.1:8000` by default. To change it, set `BACKEND_INTERNAL_URL` in the frontend process environment and restart Next.js.
+Open [http://localhost:3000](http://localhost:3000). Frontend calls use the same-origin `/api/backend` proxy. For local development the proxy forwards to `http://127.0.0.1:8000` by default; Docker Compose sets `BACKEND_INTERNAL_URL=http://api:8000`. Set this value to the API's HTTPS address when the frontend and API are hosted separately.
 
 The landing page's **Get started** button opens a sign-in dialog over the landing page. Email/password, Google, and phone sign-in are available. New email accounts receive a verification email; password reset is also available. Phone login sends an SMS code after reCAPTCHA verification. Every authenticated account has the same normal-user access.
 
@@ -121,6 +121,20 @@ The landing page's **Get started** button opens a sign-in dialog over the landin
 
 The default Compose setup uses PostgreSQL 17 and MLflow 3.18.0. It publishes only the web port. Set `WEB_PORT` to a different local port if needed. `NEXT_PUBLIC_MAP_TILE_URL` is a public build-time setting; choose a map tile provider whose usage terms and capacity fit the deployment. The default OpenStreetMap tile endpoint is suitable for development, not a guaranteed production tile service. Configure `ROADSIGHT_FRONTEND_ORIGINS` only when a separate trusted browser origin must call the API; normal deployments use the same-origin proxy.
 
+### Deploy the frontend on Netlify
+
+Netlify can host the Next.js frontend and its server route handlers. It does not run this project's FastAPI model service or the full Docker Compose stack. Use Netlify for the frontend and run FastAPI as an always-on container service with managed PostgreSQL, private durable image storage, and a private MLflow service.
+
+1. Import this Git repository into Netlify and set the **base directory** to `frontend`, the build command to `npm run build`, and the publish directory to `.next`. Netlify sets `NETLIFY` during builds; `next.config.ts` then uses the Next adapter output instead of Docker's standalone output.
+2. Add these variables to Netlify's **server-side** environment settings: `BACKEND_INTERNAL_URL=https://api.example.com`, `FIREBASE_PROJECT_ID`, and the same `INTERNAL_API_SECRET` configured on FastAPI. Set the four `NEXT_PUBLIC_FIREBASE_*` client settings as build variables. Never prefix a secret with `NEXT_PUBLIC_`.
+3. Configure the API host with the same internal secret, a managed PostgreSQL `DATABASE_URL`, the trained model artifact paths, and the Firebase project ID. Allow the Netlify site to reach the API over HTTPS; keep PostgreSQL and MLflow private to the backend network where possible.
+4. Set `MAX_UPLOAD_BYTES=4194304` on both the Netlify frontend and API. This 4 MiB application limit leaves room for multipart form overhead below Netlify's buffered request limit. If you later need larger images, change the upload architecture to direct private object-storage uploads instead of routing image bytes through the frontend function.
+5. For uploaded image durability across API restarts or replicas, configure a private S3-compatible bucket with `IMAGE_STORAGE_BACKEND=s3`, `S3_BUCKET`, and a region or endpoint. Prefer the host's IAM role over static access keys. Keep the bucket private, enable versioning/lifecycle and encryption, and back it up. `local` storage uses the persistent Docker `uploads` volume for single-host deployments.
+6. For durable MLflow history on production, set `MLFLOW_BACKEND_STORE_URI` to managed PostgreSQL and `MLFLOW_ARTIFACT_ROOT` to a private object-storage URI. The default SQLite metadata and `mlflow_data` volume are for a single Docker host.
+7. Add the public Netlify domain to Firebase Authentication's authorized domains, enable each provider you use, and test sign-in and sign-out on the production hostname. Netlify can provision HTTPS for a custom domain after its DNS is pointed to Netlify.
+
+The public landing-page **View Live Damage Heatmap** action opens `/priority-map`, a read-only map built from anonymous shared summaries. Public coordinates are rounded to three decimal places; filenames, account IDs, images, complaint text, and private histories are not returned. Every other map and data mutation endpoint remains behind the signed-in session.
+
 ### Firebase authentication and app sessions
 
 Firebase verifies the user's email/password, Google identity, or phone number. Email/password accounts must verify their email address first. The Next.js server verifies the Firebase ID token with the project's public signing certificates and signs an HttpOnly RoadSight session cookie with `INTERNAL_API_SECRET`. The `firebase-admin` package is only the server SDK used to verify Firebase tokens; it does not create an administrator login in this app. FastAPI never trusts a role supplied by browser JavaScript: Next.js signs a short-lived internal token with the verified Firebase UID and the single `inspector` role, and FastAPI verifies that token independently.
@@ -131,7 +145,7 @@ Every authenticated account can use the inspection, complaint, history, monitori
 
 - Compose PostgreSQL is the authoritative record store. Local SQLite is for development and preserves the existing project workflow.
 - `backend/migrations/` contains the Alembic schema baseline. Compose applies it before starting FastAPI. Never use an automatic destructive downgrade for this baseline.
-- Uploaded normalized JPEGs are stored in the persistent `uploads` volume. MLflow metadata and artifacts live in `mlflow_data`.
+- Uploaded normalized JPEGs use the persistent `uploads` volume by default, or a private S3-compatible bucket when `IMAGE_STORAGE_BACKEND=s3`. MLflow metadata and artifacts use the persistent `mlflow_data` volume by default and can be pointed at managed PostgreSQL and object storage.
 - Back up the database and both file volumes on a schedule, encrypt copies, store them outside the host, and test restoration. Docker volumes alone are not a backup.
 
 Example database backup and restore from a Bash or Linux shell (substitute your production secret handling and backup location):
@@ -149,7 +163,7 @@ Every prediction starts with review status `pending`. Signed-in users can record
 
 ## Upload and service safeguards
 
-- Maximum request image size defaults to 10 MiB (`MAX_UPLOAD_BYTES`); maximum decoded dimensions default to 40 million pixels (`MAX_IMAGE_PIXELS`). Accepted input formats: JPEG, PNG, WebP. Images are decoded and normalized to JPEG with a random server-side filename.
+- Maximum request image size defaults to 4 MiB (`MAX_UPLOAD_BYTES`) to fit the Netlify frontend proxy; maximum decoded dimensions default to 40 million pixels (`MAX_IMAGE_PIXELS`). Accepted input formats: JPEG, PNG, WebP. Images are decoded and normalized to JPEG with a random server-side filename.
 - Live check: `GET /live` reports that the process is running and does not query dependencies.
 - Readiness check: `GET /ready` (also exposed as `/health` for older clients) checks PostgreSQL and required core model availability. Set `NLP_MODELS_REQUIRED=true` to include NLP model readiness.
 - Dashboard responses use a server-side aggregate endpoint. Browser requests are same-origin, and API/MLflow/database addresses remain server configuration.
@@ -159,6 +173,7 @@ Every prediction starts with review status `pending`. Signed-in users can record
 
 - `POST /predict` — authenticated image inference (multipart `file`, optional `latitude` and `longitude`)
 - `GET /dashboard/summary`, `GET /inspections`, `GET /inspections/{id}`, `GET /inspections/{id}/image`
+- `GET /public/map` — anonymous, read-only, rounded-coordinate map summaries; no write route is exposed
 - `PATCH /inspections/{id}/review` — signed-in user review decision
 - `POST /api/complaints/analyze` — NLP estimate from complaint text
 - `GET /api/complaints`, `PATCH /api/complaints/{id}/review` — complaint history and user decisions
