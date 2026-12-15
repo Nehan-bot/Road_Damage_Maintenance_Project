@@ -4,9 +4,10 @@
   publish = ".next"
 
 [build.environment]
-  # MAX_UPLOAD_BYTES is a public numeric size limit, not a credential. Exclude
-  # only this key from value scanning; all other secret scanning stays enabled.
-  SECRETS_SCAN_OMIT_KEYS = "MAX_UPLOAD_BYTES"
+  # These values are public app configuration (upload limit/Firebase client
+  # identifiers), not credentials. Keep private secrets such as
+  # INTERNAL_API_SECRET under Netlify's normal secret scanning.
+  SECRETS_SCAN_OMIT_KEYS = "MAX_UPLOAD_BYTES,FIREBASE_PROJECT_ID,NEXT_PUBLIC_FIREBASE_API_KEY,NEXT_PUBLIC_FIREBASE_APP_ID,NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,NEXT_PUBLIC_FIREBASE_PROJECT_ID"
 
 [[plugins]]
   package = "@netlify/plugin-nextjs"
