@@ -336,7 +336,7 @@ function AppShellContent({ children }: AppShellProps) {
               Signed-in user
             </p>
             <p className="text-[10px] text-slate-500">
-              Access follows your assigned role
+              RoadSight user account
             </p>
           </div>
 

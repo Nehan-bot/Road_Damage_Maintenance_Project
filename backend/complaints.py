@@ -315,7 +315,7 @@ def analyze_and_save(
 
 
 @router.get("")
-def complaint_history(_user: dict = Depends(require_roles("reviewer", "admin"))):
+def complaint_history(_user: dict = Depends(require_roles("inspector"))):
     with SessionLocal() as session:
         rows = (
             session.query(Complaint)
@@ -350,7 +350,7 @@ def complaint_history(_user: dict = Depends(require_roles("reviewer", "admin")))
 def review_complaint(
     complaint_id: int,
     request: ComplaintReviewRequest,
-    user: dict = Depends(require_roles("reviewer", "admin")),
+    user: dict = Depends(require_roles("inspector")),
 ):
     with SessionLocal() as session:
         complaint = session.get(Complaint, complaint_id)

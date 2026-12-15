@@ -18,7 +18,7 @@ export async function proxy(request: NextRequest) {
   // verifies the Firebase session cookie and enforces the user's role.
   if (request.cookies.has("roadsight_session")) return NextResponse.next();
 
-  return NextResponse.redirect(new URL("/login", request.url));
+  return NextResponse.redirect(new URL("/login/user", request.url));
 }
 
 export const config = {

@@ -3,8 +3,8 @@ import { createHmac } from "node:crypto";
 
 import {
   FIREBASE_SESSION_COOKIE,
-  getFirebaseAdminAuth,
-  getRoadSightRole,
+  getSessionSecret,
+  verifyRoadSightSession,
 } from "@/auth";
 
 const MAX_BODY_BYTES = Number(process.env.MAX_UPLOAD_BYTES || 10 * 1024 * 1024) + 256 * 1024;
@@ -12,8 +12,7 @@ const allowedMethods = new Set(["GET", "POST", "PATCH"]);
 const allowedPrefixes = ["predict", "inspections", "dashboard/summary", "monitoring/inference", "api/complaints", "ready", "health", "live"];
 
 function internalToken(user: { sub: string; email: string; role: string }) {
-  const secret = process.env.INTERNAL_API_SECRET;
-  if (!secret) throw new Error("INTERNAL_API_SECRET is not configured.");
+  const secret = getSessionSecret();
   const now = Math.floor(Date.now() / 1000);
   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const payload = encode({ iss: "roadsight-web", aud: "roadsight-api", sub: user.sub, email: user.email, role: user.role, iat: now, exp: now + 300 });
@@ -35,31 +34,15 @@ async function proxyBackend(request: NextRequest, context: { params: Promise<{ p
 
   let identity: { sub: string; email: string; role: string };
   try {
-    const claims = await getFirebaseAdminAuth().verifySessionCookie(sessionCookie, true);
-    identity = {
-      sub: claims.uid,
-      email:
-        claims.email_verified === true && typeof claims.email === "string"
-          ? claims.email
-          : "",
-      role: getRoadSightRole(claims),
-    };
+    identity = verifyRoadSightSession(sessionCookie);
   } catch (error) {
     console.warn("Firebase session was rejected by the backend proxy.", error);
-    if (error instanceof Error && error.message.includes("FIREBASE_PROJECT_ID is not configured")) {
-      return NextResponse.json({ detail: "Firebase server configuration is missing." }, { status: 503 });
-    }
     const response = NextResponse.json({ detail: "Your sign-in expired. Sign in again to continue." }, { status: 401 });
     response.cookies.delete(FIREBASE_SESSION_COOKIE);
     return response;
   }
 
   const user = identity;
-  const reviewerRoute = pathText.includes("/review") || pathText === "api/complaints";
-  const inspectorRoute = pathText === "predict";
-  if ((reviewerRoute && !["reviewer", "admin"].includes(user.role)) || (inspectorRoute && !["inspector", "reviewer", "admin"].includes(user.role))) {
-    return NextResponse.json({ detail: "Your account does not have permission for this action." }, { status: 403 });
-  }
 
   let body: ArrayBuffer | undefined;
   if (request.method !== "GET") {

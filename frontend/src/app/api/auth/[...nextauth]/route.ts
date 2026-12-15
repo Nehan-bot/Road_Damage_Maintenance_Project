@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 
 import {
   FIREBASE_SESSION_COOKIE,
-  getFirebaseAdminAuth,
-  getRoadSightRole,
+  createRoadSightSession,
+  verifyFirebaseIdToken,
+  verifyRoadSightSession,
 } from "@/auth";
 
 const SESSION_PATH = "session";
@@ -35,24 +36,19 @@ export async function POST(request: NextRequest, context: RouteContext) {
   const contentLength = Number(request.headers.get("content-length") || 0);
   if (contentLength > 12_000) return invalidRequest("Sign-in request is too large.", 413);
 
-  let body: { idToken?: unknown; requestedRole?: unknown; staySignedIn?: unknown };
+  let body: { idToken?: unknown; staySignedIn?: unknown };
   try {
     body = await request.json();
   } catch {
     return invalidRequest("Sign-in request was not valid JSON.");
   }
 
-  const { idToken, requestedRole, staySignedIn } = body;
+  const { idToken, staySignedIn } = body;
   if (typeof idToken !== "string" || idToken.length < 100 || idToken.length > 10_000) {
     return invalidRequest("A valid Firebase ID token is required.");
   }
-  if (requestedRole !== "user" && requestedRole !== "admin") {
-    return invalidRequest("Choose either user or administrator sign-in.");
-  }
-
   try {
-    const auth = getFirebaseAdminAuth();
-    const decoded = await auth.verifyIdToken(idToken, true);
+    const decoded = await verifyFirebaseIdToken(idToken);
     const hasVerifiedEmail =
       decoded.email_verified === true && typeof decoded.email === "string";
     const hasPhoneNumber = typeof decoded.phone_number === "string";
@@ -63,18 +59,10 @@ export async function POST(request: NextRequest, context: RouteContext) {
       );
     }
 
-    const role = getRoadSightRole(decoded);
-    if (requestedRole === "admin" && role !== "admin") {
-      return invalidRequest(
-        "This account is not approved for administrator access. Ask the project administrator to add its verified email to AUTH_ADMIN_EMAILS or assign a trusted Firebase admin claim.",
-        403
-      );
-    }
-
     const remember = staySignedIn === true;
     const expiresIn = remember ? SESSION_LIMIT_MS : BROWSER_SESSION_LIMIT_MS;
-    const sessionCookie = await auth.createSessionCookie(idToken, { expiresIn });
-    const response = NextResponse.json({ status: "signed_in", role });
+    const sessionCookie = createRoadSightSession(decoded, expiresIn);
+    const response = NextResponse.json({ status: "signed_in", role: "inspector" });
     response.cookies.set(FIREBASE_SESSION_COOKIE, sessionCookie, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
@@ -85,15 +73,11 @@ export async function POST(request: NextRequest, context: RouteContext) {
     return response;
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
-    const credentialsUnavailable =
-      /could not load the default credentials|application default credentials|credential implementation.*failed/i.test(
-        message
-      );
     console.error("Firebase sign-in session could not be created.", message);
     return invalidRequest(
-      credentialsUnavailable
-        ? "Firebase client sign-in succeeded, but the RoadSight server has no Firebase Admin credentials. Configure Google Application Default Credentials or FIREBASE_SERVICE_ACCOUNT_JSON, then restart the frontend."
-        : "Firebase could not create the server session. Check that Firebase Authentication is enabled for this project, the server credentials match the Firebase project, and the frontend was restarted after its environment settings changed.",
+      message.includes("INTERNAL_API_SECRET")
+        ? "RoadSight server session signing is not configured. Set INTERNAL_API_SECRET to a random value of at least 32 characters in production."
+        : "Firebase could not verify the sign-in token. Check the Firebase Project ID, sign-in provider settings, authorized domain, and server network access.",
       503
     );
   }
@@ -105,11 +89,11 @@ export async function GET(request: NextRequest, context: RouteContext) {
   if (!cookie) return invalidRequest("Sign-in is required.", 401);
 
   try {
-    const decoded = await getFirebaseAdminAuth().verifySessionCookie(cookie, true);
+    const session = verifyRoadSightSession(cookie);
     return NextResponse.json({
-      uid: decoded.uid,
-      email: decoded.email ?? null,
-      role: getRoadSightRole(decoded),
+      uid: session.sub,
+      email: session.email || null,
+      role: session.role,
     }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return invalidRequest("Your sign-in has expired. Please sign in again.", 401);

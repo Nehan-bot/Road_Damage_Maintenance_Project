@@ -79,7 +79,7 @@ export default function ComplaintsPage() {
       if (!response.ok) {
         if (response.status === 403) {
           setCanReviewHistory(false);
-          setHistoryMessage("Complaint history and review tools are available to reviewer and admin accounts.");
+          setHistoryMessage("Sign in to view complaint history and review tools.");
           return;
         }
         throw new Error("Could not load complaint history.");
@@ -105,7 +105,7 @@ export default function ComplaintsPage() {
 
         if (!response.ok) {
           if (response.status === 403) {
-            if (!cancelled) setHistoryMessage("Complaint history and review tools are available to reviewer and admin accounts.");
+            if (!cancelled) setHistoryMessage("Sign in to view complaint history and review tools.");
             return;
           }
           throw new Error("Could not load complaint history.");

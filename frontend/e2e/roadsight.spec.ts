@@ -15,19 +15,22 @@ test("dashboard is either reachable locally or protected by sign-in", async () =
   const response = await fetch(`${baseUrl}/dashboard`, { redirect: "manual" });
   assert.ok([200, 307, 308].includes(response.status), `dashboard returned ${response.status}`);
   if (response.status !== 200) {
-    assert.match(response.headers.get("location") || "", /\/login/);
+    assert.match(response.headers.get("location") || "", /\/login\/user/);
   }
 });
 
-test("user and administrator Firebase login pages are served", async () => {
-  for (const role of ["user", "admin"]) {
-    const response = await fetch(`${baseUrl}/login/${role}`);
-    assert.equal(response.status, 200, `${role} login page returned ${response.status}`);
-    const html = await response.text();
-    assert.match(html, /Email/);
-    assert.match(html, /Google/);
-    assert.match(html, /Phone/);
-  }
+test("normal Firebase login offers email, Google, and phone", async () => {
+  const response = await fetch(`${baseUrl}/login/user`);
+  assert.equal(response.status, 200, `user login page returned ${response.status}`);
+  const html = await response.text();
+  assert.match(html, /Email/);
+  assert.match(html, /Google/);
+  assert.match(html, /Phone/);
+});
+
+test("removed administrator login is not exposed", async () => {
+  const response = await fetch(`${baseUrl}/login/admin`, { redirect: "manual" });
+  assert.equal(response.status, 404);
 });
 
 test("same-origin backend proxy requires a Firebase session", async () => {

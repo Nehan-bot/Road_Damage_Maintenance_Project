@@ -40,7 +40,7 @@ def get_current_user(
                 detail="Sign-in is required.",
                 headers={"WWW-Authenticate": "Bearer"},
             )
-        return {"sub": "local-developer", "email": "local@localhost", "role": "admin"}
+        return {"sub": "local-developer", "email": "local@localhost", "role": "inspector"}
 
     if credentials.scheme.lower() != "bearer":
         raise HTTPException(status_code=401, detail="Bearer token required.")
@@ -62,8 +62,8 @@ def get_current_user(
         ) from error
 
     role = claims.get("role")
-    if role not in {"viewer", "inspector", "reviewer", "admin"}:
-        raise HTTPException(status_code=403, detail="The account has no valid role.")
+    if role != "inspector":
+        raise HTTPException(status_code=403, detail="RoadSight accepts normal signed-in user accounts only.")
 
     return {
         "sub": claims["sub"],

@@ -41,7 +41,6 @@ export function getFirebaseAuth() {
 
 async function createRoadSightSession(
   user: User,
-  requestedRole: "user" | "admin",
   staySignedIn: boolean
 ) {
   const auth = getFirebaseAuth();
@@ -51,7 +50,7 @@ async function createRoadSightSession(
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ idToken, requestedRole, staySignedIn }),
+      body: JSON.stringify({ idToken, staySignedIn }),
     });
 
     const result = (await response.json()) as { detail?: string; role?: string };
@@ -73,18 +72,16 @@ async function prepareAuth() {
 }
 
 export async function signInWithGoogle(
-  requestedRole: "user" | "admin",
   staySignedIn: boolean
 ) {
   const auth = await prepareAuth();
   const credential = await signInWithPopup(auth, new GoogleAuthProvider());
-  return createRoadSightSession(credential.user, requestedRole, staySignedIn);
+  return createRoadSightSession(credential.user, staySignedIn);
 }
 
 export async function signInWithEmail(
   email: string,
   password: string,
-  requestedRole: "user" | "admin",
   staySignedIn: boolean
 ) {
   const auth = await prepareAuth();
@@ -93,7 +90,7 @@ export async function signInWithEmail(
     await signOut(auth);
     throw new Error("Verify your email address using the link we sent before signing in.");
   }
-  return createRoadSightSession(credential.user, requestedRole, staySignedIn);
+  return createRoadSightSession(credential.user, staySignedIn);
 }
 
 export async function registerWithEmail(email: string, password: string) {
@@ -121,9 +118,8 @@ export async function requestPhoneCode(
 export async function confirmPhoneCode(
   confirmation: ConfirmationResult,
   code: string,
-  requestedRole: "user" | "admin",
   staySignedIn: boolean
 ) {
   const credential = await confirmation.confirm(code);
-  return createRoadSightSession(credential.user, requestedRole, staySignedIn);
+  return createRoadSightSession(credential.user, staySignedIn);
 }

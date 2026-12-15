@@ -1,81 +1,111 @@
 import "server-only";
 
-import {
-  applicationDefault,
-  cert,
-  getApps,
-  initializeApp,
-} from "firebase-admin/app";
-import {
-  getAuth,
-  type DecodedIdToken,
-  type Auth,
-} from "firebase-admin/auth";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { getApps, initializeApp } from "firebase-admin/app";
+import { getAuth, type DecodedIdToken } from "firebase-admin/auth";
 
 export const FIREBASE_SESSION_COOKIE = "roadsight_session";
+const LOCAL_DEV_SECRET = "roadsight-local-development-only-change-before-deploy";
+const SESSION_ISSUER = "roadsight-session";
+const SESSION_AUDIENCE = "roadsight-web";
 
-let cachedAuth: Auth | undefined;
-
-export function getFirebaseAdminAuth(): Auth {
-  if (cachedAuth) return cachedAuth;
-
+function getFirebaseProjectId() {
   const projectId =
     process.env.FIREBASE_PROJECT_ID ||
     process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
   if (!projectId) {
-    throw new Error("FIREBASE_PROJECT_ID is not configured.");
+    throw new Error("NEXT_PUBLIC_FIREBASE_PROJECT_ID is not configured.");
   }
-
-  const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-  let credential;
-  if (serviceAccountJson) {
-    const raw = JSON.parse(serviceAccountJson) as Record<string, unknown>;
-    credential = cert({
-      projectId: String(raw.project_id ?? raw.projectId ?? projectId),
-      clientEmail: String(raw.client_email ?? raw.clientEmail ?? ""),
-      privateKey: String(raw.private_key ?? raw.privateKey ?? "").replace(/\\n/g, "\n"),
-    });
-  } else {
-    credential = applicationDefault();
-  }
-  const existingApp = getApps().find((app) => app.name === "roadsight-auth");
-  const app = existingApp ?? initializeApp(
-    { credential, projectId },
-    "roadsight-auth"
-  );
-
-  cachedAuth = getAuth(app);
-  return cachedAuth;
+  return projectId;
 }
 
-export function getRoadSightRole(token: DecodedIdToken):
-  | "viewer"
-  | "inspector"
-  | "reviewer"
-  | "admin" {
-  const email = typeof token.email === "string" ? token.email.toLowerCase() : "";
-  const verifiedEmail = token.email_verified === true;
-  const claimsRole = token.role;
-  const matches = (variable: string) =>
-    verifiedEmail && (process.env[variable] || "")
-      .split(",")
-      .map((value) => value.trim().toLowerCase())
-      .filter(Boolean)
-      .includes(email);
+export function getSessionSecret() {
+  const configured = process.env.INTERNAL_API_SECRET;
+  if (configured && configured.length >= 32) return configured;
+  if (process.env.NODE_ENV !== "production" && !configured) return LOCAL_DEV_SECRET;
+  throw new Error("INTERNAL_API_SECRET must contain at least 32 characters.");
+}
 
-  // A Firebase custom claim is set only by a trusted Admin SDK identity.
-  if (token.admin === true || claimsRole === "admin" || matches("AUTH_ADMIN_EMAILS")) {
-    return "admin";
-  }
-  if (claimsRole === "reviewer" || matches("AUTH_REVIEWER_EMAILS")) {
-    return "reviewer";
-  }
-  if (claimsRole === "inspector" || matches("AUTH_INSPECTOR_EMAILS")) {
-    return "inspector";
-  }
-  if (claimsRole === "viewer") return "viewer";
+export function getFirebaseServerAuth() {
+  const projectId = getFirebaseProjectId();
+  const existingApp = getApps().find((app) => app.name === "roadsight-auth");
+  const app = existingApp ?? initializeApp({ projectId }, "roadsight-auth");
+  return getAuth(app);
+}
 
-  // A normal authenticated account can submit an inspection. Privileged review
-  // and administration roles still require an explicit trusted assignment.
-  return "inspector";
+export async function verifyFirebaseIdToken(idToken: string) {
+  // ID token verification checks Google's public signing certificates. It does
+  // not need a Firebase service-account credential or an app admin account.
+  return getFirebaseServerAuth().verifyIdToken(idToken, false);
+}
+
+function encodeBase64Url(value: unknown) {
+  return Buffer.from(JSON.stringify(value)).toString("base64url");
+}
+
+export function createRoadSightSession(decoded: DecodedIdToken, expiresInMs: number) {
+  const now = Math.floor(Date.now() / 1000);
+  const claims = {
+    iss: SESSION_ISSUER,
+    aud: SESSION_AUDIENCE,
+    sub: decoded.uid,
+    email:
+      decoded.email_verified === true && typeof decoded.email === "string"
+        ? decoded.email
+        : null,
+    role: "inspector" as const,
+    iat: now,
+    exp: now + Math.floor(expiresInMs / 1000),
+  };
+  const signingInput = `${encodeBase64Url({ alg: "HS256", typ: "JWT" })}.${encodeBase64Url(claims)}`;
+  const signature = createHmac("sha256", getSessionSecret())
+    .update(signingInput)
+    .digest("base64url");
+  return `${signingInput}.${signature}`;
+}
+
+export function verifyRoadSightSession(token: string) {
+  const parts = token.split(".");
+  if (parts.length !== 3) throw new Error("The RoadSight session is invalid.");
+
+  const signingInput = `${parts[0]}.${parts[1]}`;
+  const expected = createHmac("sha256", getSessionSecret())
+    .update(signingInput)
+    .digest();
+  let actual: Buffer;
+  try {
+    actual = Buffer.from(parts[2], "base64url");
+  } catch {
+    throw new Error("The RoadSight session is invalid.");
+  }
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+    throw new Error("The RoadSight session signature is invalid.");
+  }
+
+  let header: { alg?: unknown };
+  let claims: Record<string, unknown>;
+  try {
+    header = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
+    claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+  } catch {
+    throw new Error("The RoadSight session is invalid.");
+  }
+  const now = Math.floor(Date.now() / 1000);
+  if (
+    header.alg !== "HS256" ||
+    claims.iss !== SESSION_ISSUER ||
+    claims.aud !== SESSION_AUDIENCE ||
+    claims.role !== "inspector" ||
+    typeof claims.sub !== "string" ||
+    typeof claims.exp !== "number" ||
+    claims.exp <= now
+  ) {
+    throw new Error("The RoadSight session is invalid or expired.");
+  }
+
+  return {
+    sub: claims.sub,
+    email: typeof claims.email === "string" ? claims.email : "",
+    role: "inspector" as const,
+  };
 }

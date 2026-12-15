@@ -82,14 +82,9 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      AUTH_DISABLED: "false"
       FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-${NEXT_PUBLIC_FIREBASE_PROJECT_ID:?Set NEXT_PUBLIC_FIREBASE_PROJECT_ID in .env}}
-      FIREBASE_SERVICE_ACCOUNT_JSON: ${FIREBASE_SERVICE_ACCOUNT_JSON:-}
       INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?Set INTERNAL_API_SECRET in .env}
       BACKEND_INTERNAL_URL: http://api:8000
-      AUTH_ADMIN_EMAILS: ${AUTH_ADMIN_EMAILS:?Set at least one approved administrator email in .env}
-      AUTH_REVIEWER_EMAILS: ${AUTH_REVIEWER_EMAILS:-}
-      AUTH_INSPECTOR_EMAILS: ${AUTH_INSPECTOR_EMAILS:-}
       MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-10485760}
     depends_on:
       api:

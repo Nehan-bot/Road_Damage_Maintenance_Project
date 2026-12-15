@@ -1,6 +1,6 @@
 # RoadSight AI
 
-RoadSight AI is a full-stack AI/ML portfolio project for road maintenance decision support. It combines image-based road damage detection, an exploratory maintenance-priority estimate, GPS-tagged inspection history, NLP analysis of citizen complaints, human review workflows, model monitoring, and role-aware Firebase authentication.
+RoadSight AI is a full-stack AI/ML portfolio project for road maintenance decision support. It combines image-based road damage detection, an exploratory maintenance-priority estimate, GPS-tagged inspection history, NLP analysis of citizen complaints, human review workflows, model monitoring, and Firebase sign-in for normal users.
 
 **Engineering focus:** computer vision, NLP, explainable operational workflows, human-in-the-loop review, resilient API integration, authenticated web application design, and containerized deployment.
 
@@ -13,9 +13,9 @@ Model outputs are estimates. A qualified person must verify road conditions and 
 - **Image inspection:** YOLO road-damage detection and a Random Forest priority estimate.
 - **Complaint analysis:** DistilBERT classifiers estimate damage category and urgency; a rule-based extractor identifies a mentioned location. Location text is not geocoded or verified.
 - **Maps:** GPS coordinates are collected only when provided by the device/user. The priority map only plots records with coordinates.
-- **Human review:** authorized reviewers can confirm, correct, or flag inspection and complaint records for follow-up. Review outcomes are stored separately from model predictions.
+- **Human review:** signed-in users can confirm, correct, or flag inspection and complaint records for follow-up. Review outcomes are stored separately from model predictions.
 - **Monitoring:** MLflow records inference latency, detection counts, confidence summaries, and model/runtime metadata. These metrics are operational signals, not accuracy measurements.
-- **Access control:** Email/password, Google, and phone sign-in through Firebase Authentication. Next.js exchanges a verified Firebase ID token for an HttpOnly session cookie, assigns only server-verified roles, and signs a short-lived internal token for FastAPI. FastAPI independently validates the service token.
+- **Access control:** Email/password, Google, and phone sign-in through Firebase Authentication. All authenticated accounts use the same normal-user access level. Next.js verifies Firebase ID tokens, creates an HttpOnly app session, and signs a short-lived internal token for FastAPI. FastAPI independently validates the service token.
 - **Durable deployment:** PostgreSQL stores records; Docker volumes persist PostgreSQL data, uploaded images, and MLflow runs/artifacts.
 
 ## Architecture
@@ -57,8 +57,8 @@ Use Python 3.12 and Node.js 22. Login is required in development and production.
 2. Enable **Email/Password**, **Google**, and **Phone** under **Authentication → Sign-in method**.
 3. Add `localhost` and each deployed hostname to **Authentication → Settings → Authorized domains**. Phone sign-in uses reCAPTCHA and SMS; for local development, configure Firebase test phone numbers or test from a deployed, authorized domain.
 4. Copy the Web app's API key, Auth domain, Project ID, and App ID into `frontend/.env.local` using the `NEXT_PUBLIC_FIREBASE_*` variable names shown in `.env.example`. These values identify the web app; they are not service-account credentials.
-5. Give the Next.js server Firebase Admin credentials. Locally, either sign in with Google Cloud Application Default Credentials (`gcloud auth application-default login`) or set `FIREBASE_SERVICE_ACCOUNT_JSON` to a private service-account JSON value in your local environment. Never commit that private key or put it in a `NEXT_PUBLIC_` variable.
-6. Set `FIREBASE_PROJECT_ID` and put the verified email for administrator accounts in `AUTH_ADMIN_EMAILS`. Other authenticated accounts receive normal inspector access. Email/password accounts must verify their email first; phone accounts are verified by SMS. The admin page checks authorization on the server; choosing “Administrator” in the UI does not grant that role.
+5. Set `FIREBASE_PROJECT_ID` if it differs from the public web-app project ID. The server verifies Firebase ID tokens with the project's public signing certificates; a Firebase service-account key is not needed for sign-in.
+6. Email/password accounts must verify their email first; phone accounts are verified by SMS. Every signed-in account receives the same normal-user access.
 
 The **Stay signed in** checkbox creates a server session that can last up to 14 days. When it is unchecked, the cookie is browser-session scoped and the server session expires after 8 hours. Signing out clears the HttpOnly session cookie.
 
@@ -100,14 +100,14 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000). Frontend calls use the same-origin `/api/backend` proxy. For local development the proxy forwards to `http://127.0.0.1:8000` by default. To change it, set `BACKEND_INTERNAL_URL` in the frontend process environment and restart Next.js.
 
-The landing page's **Get started** button opens a sign-in dialog over the landing page. It defaults to user sign-in, with an administrator sign-in link for approved staff. Email/password, Google, and phone sign-in are available. New email accounts receive a verification email; password reset is also available. Phone login sends an SMS code after reCAPTCHA verification. The server verifies every session before proxying a request to FastAPI.
+The landing page's **Get started** button opens a sign-in dialog over the landing page. Email/password, Google, and phone sign-in are available. New email accounts receive a verification email; password reset is also available. Phone login sends an SMS code after reCAPTCHA verification. Every authenticated account has the same normal-user access.
 
 ## Deploy with Docker Compose
 
 1. Copy `.env.example` to `.env` and replace every placeholder. Keep `.env` private.
-2. Configure the Firebase web app values in `.env` and set `FIREBASE_PROJECT_ID`. Enable Email/Password, Google, and Phone sign-in, and add the public hostname under Firebase Authentication's authorized domains. Set `AUTH_ADMIN_EMAILS` to at least one administrator account.
-3. For local Docker Compose, set `FIREBASE_SERVICE_ACCOUNT_JSON` to a single-line service-account JSON secret. For Google Cloud Run, use Application Default Credentials and grant the web service account Firebase Authentication user-verification permissions. Store server credentials in the platform secret manager; never commit them.
-4. Generate independent random hexadecimal values for `INTERNAL_API_SECRET` and `POSTGRES_PASSWORD` (for example, `python -c "import secrets; print(secrets.token_hex(32))"`). Hex avoids URL parsing problems in the PostgreSQL connection string. Keep secrets in the deployment platform's secret store rather than a checked-in file.
+2. Configure the Firebase web app values in `.env`. Enable Email/Password, Google, and Phone sign-in, and add the public hostname under Firebase Authentication's authorized domains.
+3. Generate independent random hexadecimal values for `INTERNAL_API_SECRET` and `POSTGRES_PASSWORD` (for example, `python -c "import secrets; print(secrets.token_hex(32))"`). Hex avoids URL parsing problems in the PostgreSQL connection string. Keep secrets in the deployment platform's secret store rather than a checked-in file.
+4. Set `FIREBASE_PROJECT_ID` to the same project as the web app. No Firebase service-account credential is needed for token verification.
 5. Put the trained artifacts in the expected directories, or set `MODEL_EXPERIMENTS_DIR` and `NLP_MODEL_DIR` to their host locations. Do not commit the model files.
 6. Start the stack:
 
@@ -121,20 +121,11 @@ The landing page's **Get started** button opens a sign-in dialog over the landin
 
 The default Compose setup uses PostgreSQL 17 and MLflow 3.18.0. It publishes only the web port. Set `WEB_PORT` to a different local port if needed. `NEXT_PUBLIC_MAP_TILE_URL` is a public build-time setting; choose a map tile provider whose usage terms and capacity fit the deployment. The default OpenStreetMap tile endpoint is suitable for development, not a guaranteed production tile service. Configure `ROADSIGHT_FRONTEND_ORIGINS` only when a separate trusted browser origin must call the API; normal deployments use the same-origin proxy.
 
-### Firebase roles and access control
+### Firebase authentication and app sessions
 
-Firebase verifies the user's email/password, Google identity, or phone number. Email/password accounts must verify their email address first. The Next.js server verifies the Firebase ID token and exchanges it for a secure, HttpOnly session cookie. FastAPI never trusts a role supplied by browser JavaScript: Next.js signs a short-lived internal token with the verified Firebase UID and server-assigned role, and FastAPI verifies that token independently. Role assignment uses Firebase custom claims or verified email allowlists:
+Firebase verifies the user's email/password, Google identity, or phone number. Email/password accounts must verify their email address first. The Next.js server verifies the Firebase ID token with the project's public signing certificates and signs an HttpOnly RoadSight session cookie with `INTERNAL_API_SECRET`. The `firebase-admin` package is only the server SDK used to verify Firebase tokens; it does not create an administrator login in this app. FastAPI never trusts a role supplied by browser JavaScript: Next.js signs a short-lived internal token with the verified Firebase UID and the single `inspector` role, and FastAPI verifies that token independently.
 
-| Allowlist | Role | Capabilities |
-| --- | --- | --- |
-| `AUTH_ADMIN_EMAILS` or trusted `admin` claim | admin | inspect, view, monitor, review, administer |
-| `AUTH_REVIEWER_EMAILS` or trusted `reviewer` claim | reviewer | inspect, view, monitor, review records |
-| `AUTH_INSPECTOR_EMAILS` or trusted `inspector` claim | inspector | create inspections and complaints, view workspace data |
-| any other authenticated account, including verified phone accounts | inspector | create inspections and complaints, view workspace data |
-
-Reviewers and admins can read complaint history and submit review decisions. Inspection uploads require inspector, reviewer, or admin role. Configure the lists with exact verified email addresses. Phone-only accounts can receive elevated roles only through trusted Firebase custom claims. For larger deployments, use custom claims managed by a trusted Admin SDK service; never let a browser edit its own role. Enable MFA and account lifecycle policy in Firebase Authentication where appropriate.
-
-The Firebase session cookie stays HttpOnly and is not readable by browser JavaScript. The Next.js server creates a five-minute HS256 token for FastAPI using `INTERNAL_API_SECRET`; both services must have the same value. FastAPI validates issuer, audience, expiry, signature, and role. Production startup fails if the internal signing secret is absent, too short, or still the local default.
+Every authenticated account can use the inspection, complaint, history, monitoring, and review features. The Firebase ID token is checked at sign-in; RoadSight sessions last up to 8 hours or 14 days according to the **Stay signed in** option. The Next.js server creates a five-minute HS256 token for FastAPI using `INTERNAL_API_SECRET`; both services must have the same value. FastAPI validates issuer, audience, expiry, signature, and the normal-user role. Production startup fails if the internal signing secret is absent, too short, or still the local default. Firebase account disable/revocation takes effect when the current RoadSight session expires; sign out clears the local session cookie.
 
 ## Data, migration, backup, and recovery
 
@@ -154,7 +145,7 @@ Back up uploaded images and the MLflow volume using your hosting platform’s vo
 
 ## Human review and responsible use
 
-Every prediction starts with review status `pending`. Reviewers can record `confirmed`, `corrected`, or `needs_follow_up`, an optional human priority, damage labels, and a note. The original model output remains available for comparison. Complaint urgency and extracted place names are estimates and are not verified ground truth. Do not dispatch crews or declare a road safe solely from model output. Define an operating procedure for urgent reports, reviewer training, audit retention, appeal/correction, and escalation to field inspection.
+Every prediction starts with review status `pending`. Signed-in users can record `confirmed`, `corrected`, or `needs_follow_up`, an optional human priority, damage labels, and a note. The original model output remains available for comparison. Complaint urgency and extracted place names are estimates and are not verified ground truth. Do not dispatch crews or declare a road safe solely from model output. Define an operating procedure for urgent reports, review training, audit retention, appeal/correction, and escalation to field inspection.
 
 ## Upload and service safeguards
 
@@ -168,9 +159,9 @@ Every prediction starts with review status `pending`. Reviewers can record `conf
 
 - `POST /predict` — authenticated image inference (multipart `file`, optional `latitude` and `longitude`)
 - `GET /dashboard/summary`, `GET /inspections`, `GET /inspections/{id}`, `GET /inspections/{id}/image`
-- `PATCH /inspections/{id}/review` — reviewer decision
+- `PATCH /inspections/{id}/review` — signed-in user review decision
 - `POST /api/complaints/analyze` — NLP estimate from complaint text
-- `GET /api/complaints`, `PATCH /api/complaints/{id}/review` — reviewer queue and decisions
+- `GET /api/complaints`, `PATCH /api/complaints/{id}/review` — complaint history and user decisions
 - `GET /monitoring/inference` — MLflow inference summary
 - `GET /live`, `GET /ready`
 

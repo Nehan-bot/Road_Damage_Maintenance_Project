@@ -411,7 +411,7 @@ async def predict(
     file: UploadFile = File(...),
     latitude: float | None = Form(default=None),
     longitude: float | None = Form(default=None),
-    _user: dict = Depends(require_roles("inspector", "reviewer", "admin")),
+    _user: dict = Depends(require_roles("inspector")),
 ):
 
     # Validate uploaded file type.
@@ -648,7 +648,7 @@ def inspection_detail(
 def inspection_review(
     inspection_id: int,
     request: InspectionReviewRequest,
-    user: dict = Depends(require_roles("reviewer", "admin")),
+    user: dict = Depends(require_roles("inspector")),
 ):
     unknown_classes = set(request.human_damage_types) - REVIEW_DAMAGE_CLASSES
     if unknown_classes:

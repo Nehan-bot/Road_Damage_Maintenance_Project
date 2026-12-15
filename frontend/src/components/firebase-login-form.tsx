@@ -7,7 +7,6 @@ import {
   LoaderCircle,
   Mail,
   Phone,
-  ShieldCheck,
 } from "lucide-react";
 import {
   RecaptchaVerifier,
@@ -24,16 +23,12 @@ import {
   signInWithGoogle,
 } from "@/lib/firebase";
 
-type FirebaseLoginFormProps = {
-  role: "user" | "admin";
-};
-
 type Method = "email" | "google" | "phone";
 
 const inputClassName =
   "mt-1.5 w-full rounded-xl border border-input bg-background px-3.5 py-3 text-sm text-foreground outline-none transition placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/20";
 
-export default function FirebaseLoginForm({ role }: FirebaseLoginFormProps) {
+export default function FirebaseLoginForm() {
   const router = useRouter();
   const verifierRef = useRef<RecaptchaVerifier | null>(null);
   const [method, setMethod] = useState<Method>("email");
@@ -48,7 +43,6 @@ export default function FirebaseLoginForm({ role }: FirebaseLoginFormProps) {
   const [smsCode, setSmsCode] = useState("");
   const [confirmation, setConfirmation] =
     useState<ConfirmationResult | null>(null);
-  const isAdmin = role === "admin";
 
   useEffect(
     () => () => {
@@ -96,7 +90,7 @@ export default function FirebaseLoginForm({ role }: FirebaseLoginFormProps) {
     setError("");
     setNotice("");
     try {
-      await signInWithGoogle(role, staySignedIn);
+      await signInWithGoogle(staySignedIn);
       enterDashboard();
     } catch (cause) {
       showError(cause, "Google sign-in failed.");
@@ -117,7 +111,7 @@ export default function FirebaseLoginForm({ role }: FirebaseLoginFormProps) {
         setPassword("");
         setNotice("Account created. Check your inbox and verify your email before signing in.");
       } else {
-        await signInWithEmail(email.trim(), password, role, staySignedIn);
+        await signInWithEmail(email.trim(), password, staySignedIn);
         enterDashboard();
       }
     } catch (cause) {
@@ -178,7 +172,7 @@ export default function FirebaseLoginForm({ role }: FirebaseLoginFormProps) {
     setError("");
     setNotice("");
     try {
-      await confirmPhoneCode(confirmation, smsCode.trim(), role, staySignedIn);
+      await confirmPhoneCode(confirmation, smsCode.trim(), staySignedIn);
       enterDashboard();
     } catch (cause) {
       showError(cause, "Phone verification failed. Check the code and try again.");
@@ -200,14 +194,9 @@ export default function FirebaseLoginForm({ role }: FirebaseLoginFormProps) {
   return (
     <div className="space-y-5">
       <div className="rounded-xl border border-border bg-muted/50 p-4 text-sm text-muted-foreground">
-        <div className="flex items-center gap-2 font-semibold text-foreground">
-          <ShieldCheck className="size-4" />
-          {isAdmin ? "Administrator access" : "RoadSight user access"}
-        </div>
+        <p className="font-semibold text-foreground">RoadSight account</p>
         <p className="mt-2 leading-6">
-          {isAdmin
-            ? "Administrator access is granted only to accounts approved by the server. Choosing this page does not grant admin permissions."
-            : "Sign in to inspect roads, analyze complaints, and view authorized workspace data."}
+          Sign in to inspect roads, analyze complaints, and view your workspace data.
         </p>
       </div>
 
@@ -289,7 +278,7 @@ export default function FirebaseLoginForm({ role }: FirebaseLoginFormProps) {
 
       {error && <p role="alert" className="rounded-lg border border-rose-500/25 bg-rose-500/10 p-3 text-sm text-rose-700 dark:text-rose-300">{error}</p>}
       {notice && <p role="status" className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 p-3 text-sm text-emerald-800 dark:text-emerald-300">{notice}</p>}
-      <p className="text-center text-xs leading-5 text-muted-foreground">The RoadSight server verifies your account and permissions after authentication.</p>
+      <p className="text-center text-xs leading-5 text-muted-foreground">Firebase verifies your sign-in before RoadSight creates your secure session.</p>
     </div>
   );
 }
