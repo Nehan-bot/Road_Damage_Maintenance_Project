@@ -1,5 +1,4 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getToken } from "next-auth/jwt";
 
 const protectedPrefixes = [
   "/dashboard",
@@ -15,16 +14,11 @@ export async function proxy(request: NextRequest) {
   if (!protectedPrefixes.some((prefix) => request.nextUrl.pathname.startsWith(prefix))) {
     return NextResponse.next();
   }
-  if (process.env.NODE_ENV !== "production" && process.env.AUTH_DISABLED !== "false") {
-    return NextResponse.next();
-  }
+  // Proxy is a fast page-navigation gate only. The API route independently
+  // verifies the Firebase session cookie and enforces the user's role.
+  if (request.cookies.has("roadsight_session")) return NextResponse.next();
 
-  const token = await getToken({ req: request, secret: process.env.NEXTAUTH_SECRET });
-  if (token) return NextResponse.next();
-
-  const signIn = new URL("/api/auth/signin/oidc", request.url);
-  signIn.searchParams.set("callbackUrl", request.url);
-  return NextResponse.redirect(signIn);
+  return NextResponse.redirect(new URL("/login", request.url));
 }
 
 export const config = {

@@ -12,7 +12,7 @@ import {
 
 import Link from "next/link";
 import Image from "next/image";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 
 import {
   Activity,
@@ -127,6 +127,7 @@ function getServerThemeSnapshot(): Theme {
 
 function AppShellContent({ children }: AppShellProps) {
   const pathname = usePathname();
+  const router = useRouter();
 
   const theme = useSyncExternalStore(
     subscribeTheme,
@@ -227,19 +228,19 @@ function AppShellContent({ children }: AppShellProps) {
           className="flex items-center gap-3"
           onClick={() => setMobileOpen(false)}
         >
-          <div className="flex size-10 items-center justify-center overflow-hidden rounded-xl bg-[#15233c] shadow-lg shadow-blue-600/20">
+          <div className="flex size-10 items-center justify-center overflow-hidden rounded-xl bg-[#15233c]">
             <Image
               src="/Assets/wmremove-transformed.png"
               alt="RoadSight AI logo"
               width={40}
               height={40}
-              className="size-full object-cover mix-blend-screen"
+              className="size-full object-contain"
             />
           </div>
 
           <div>
             <p className="text-[17px] font-bold tracking-tight text-white">
-              RoadSight <span className="text-blue-400">AI</span>
+              RoadSight <span className="text-white">AI</span>
             </p>
 
             <p className="text-[9px] font-semibold uppercase tracking-[0.2em] text-slate-500">
@@ -278,7 +279,7 @@ function AppShellContent({ children }: AppShellProps) {
                 aria-current={active ? "page" : undefined}
                 className={`group relative flex items-center gap-3 rounded-xl px-3.5 py-3 text-[13px] font-semibold transition-colors duration-150 ${
                   active
-                    ? "bg-[#6688ff] text-white shadow-lg shadow-blue-950/30"
+                    ? "bg-[#394b63] text-white shadow-lg shadow-black/20"
                     : "text-slate-400 hover:bg-white/[0.06] hover:text-white"
                 }`}
               >
@@ -286,7 +287,7 @@ function AppShellContent({ children }: AppShellProps) {
                   className={`size-[18px] shrink-0 ${
                     active
                       ? "text-white"
-                      : "text-slate-500 group-hover:text-blue-300"
+                      : "text-slate-500 group-hover:text-slate-200"
                   }`}
                 />
 
@@ -455,16 +456,20 @@ function AppShellContent({ children }: AppShellProps) {
                       <Settings className="size-4" />
                       Settings
                     </Link>
-                    {process.env.NODE_ENV === "production" && (
-                      <Link
-                        href="/api/auth/signout"
-                        onClick={() => setProfileOpen(false)}
-                        className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-xs font-medium text-foreground hover:bg-muted"
-                      >
-                        <ShieldCheck className="size-4" />
-                        Sign out
-                      </Link>
-                    )}
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await fetch("/api/auth/session", { method: "DELETE" });
+                        } finally {
+                          router.replace("/login");
+                        }
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-medium text-foreground hover:bg-muted"
+                    >
+                      <ShieldCheck className="size-4" />
+                      Sign out
+                    </button>
                   </div>
                 </>
               )}

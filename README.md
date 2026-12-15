@@ -1,6 +1,10 @@
 # RoadSight AI
 
-RoadSight AI is a road inspection decision-support prototype. It combines image-based road damage detection, an exploratory maintenance-priority estimate, GPS-tagged inspection history, NLP analysis of citizen complaints, and human review workflows.
+RoadSight AI is a full-stack AI/ML portfolio project for road maintenance decision support. It combines image-based road damage detection, an exploratory maintenance-priority estimate, GPS-tagged inspection history, NLP analysis of citizen complaints, human review workflows, model monitoring, and role-aware Firebase authentication.
+
+**Engineering focus:** computer vision, NLP, explainable operational workflows, human-in-the-loop review, resilient API integration, authenticated web application design, and containerized deployment.
+
+**Status:** research and portfolio prototype. The models are not validated for public-safety decisions.
 
 Model outputs are estimates. A qualified person must verify road conditions and decide what work to schedule. Priority scores and complaint urgency are not engineering safety assessments.
 
@@ -11,13 +15,14 @@ Model outputs are estimates. A qualified person must verify road conditions and 
 - **Maps:** GPS coordinates are collected only when provided by the device/user. The priority map only plots records with coordinates.
 - **Human review:** authorized reviewers can confirm, correct, or flag inspection and complaint records for follow-up. Review outcomes are stored separately from model predictions.
 - **Monitoring:** MLflow records inference latency, detection counts, confidence summaries, and model/runtime metadata. These metrics are operational signals, not accuracy measurements.
-- **Access control:** OIDC login at the Next.js application boundary. A same-origin server-side proxy signs short-lived internal tokens for FastAPI. FastAPI independently checks roles.
+- **Access control:** Google sign-in through Firebase Authentication. Next.js exchanges the Firebase ID token for an HttpOnly session cookie, assigns only server-verified roles, and signs a short-lived internal token for FastAPI. FastAPI independently validates the service token.
 - **Durable deployment:** PostgreSQL stores records; Docker volumes persist PostgreSQL data, uploaded images, and MLflow runs/artifacts.
 
 ## Architecture
 
 ```text
-Browser ── OIDC session ──> Next.js web (public entry point)
+Browser ── Google / Firebase ──> Next.js web (public entry point)
+                                  │ HttpOnly Firebase session cookie
                                   │ signed short-lived service token
                                   ▼
                            FastAPI API ── PostgreSQL
@@ -44,7 +49,17 @@ The current `.gitignore` excludes model weight files. Obtain artifacts from the 
 
 ## Run locally in VS Code
 
-Use Python 3.12 and Node.js 22. The local FastAPI development mode accepts requests without login unless `AUTH_REQUIRED=true`; the Next.js proxy signs a development-only local token. Never use that bypass in a production deployment.
+Use Python 3.12 and Node.js 22. Login is required in development and production. Configure Firebase before starting the web app; the frontend will explain which public settings are missing if they are not set.
+
+### Configure Firebase for local development
+
+1. In Firebase Console, create/select a project, add a **Web app**, and enable **Google** under **Authentication → Sign-in method**.
+2. Add `localhost` to **Authentication → Settings → Authorized domains**.
+3. Copy the Web app's API key, Auth domain, Project ID, and App ID into `frontend/.env.local` using the `NEXT_PUBLIC_FIREBASE_*` variable names shown in `.env.example`. These values identify the web app; they are not service-account credentials.
+4. Give the Next.js server Firebase Admin credentials. Locally, either sign in with Google Cloud Application Default Credentials (`gcloud auth application-default login`) or set `FIREBASE_SERVICE_ACCOUNT_JSON` to a private service-account JSON value in your local environment. Never commit that private key or put it in a `NEXT_PUBLIC_` variable.
+5. Set `FIREBASE_PROJECT_ID` and put your verified Google account email in `AUTH_ADMIN_EMAILS` for administrator access. Other verified Google accounts receive normal inspector access. The admin page checks authorization on the server; choosing “Administrator” in the UI does not grant that role.
+
+The **Stay signed in** checkbox creates a server session that can last up to 14 days. When it is unchecked, the cookie is browser-session scoped and the server session expires after 8 hours. Signing out clears the HttpOnly session cookie.
 
 ### Backend
 
@@ -84,19 +99,16 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000). Frontend calls use the same-origin `/api/backend` proxy. For local development the proxy forwards to `http://127.0.0.1:8000` by default. To change it, set `BACKEND_INTERNAL_URL` in the frontend process environment and restart Next.js.
 
+The landing page's **Get started** button opens the role chooser. Use **User login** for normal inspection access and **Administrator login** for an email configured in `AUTH_ADMIN_EMAILS` or a trusted Firebase admin custom claim. The server verifies every session before proxying a request to FastAPI.
+
 ## Deploy with Docker Compose
 
 1. Copy `.env.example` to `.env` and replace every placeholder. Keep `.env` private.
-2. Set the OIDC issuer, client ID, and client secret. Register this callback with the identity provider:
-
-   ```text
-   https://YOUR_PUBLIC_HOST/api/auth/callback/oidc
-   ```
-
-   For local Compose, use `http://localhost:3000/api/auth/callback/oidc`.
-3. Generate independent random hexadecimal values for `NEXTAUTH_SECRET`, `INTERNAL_API_SECRET`, and `POSTGRES_PASSWORD` (for example, `python -c "import secrets; print(secrets.token_hex(32))"`). Hex avoids URL parsing problems in the PostgreSQL connection string. Keep secrets in the deployment platform’s secret store rather than a checked-in file.
-4. Put the trained artifacts in the expected directories, or set `MODEL_EXPERIMENTS_DIR` and `NLP_MODEL_DIR` to their host locations. Do not commit the model files.
-5. Start the stack:
+2. Configure the Firebase web app values in `.env` and set `FIREBASE_PROJECT_ID`. Enable Google sign-in and add the public hostname under Firebase Authentication's authorized domains. Set `AUTH_ADMIN_EMAILS` to at least one administrator account.
+3. For local Docker Compose, set `FIREBASE_SERVICE_ACCOUNT_JSON` to a single-line service-account JSON secret. For Google Cloud Run, use Application Default Credentials and grant the web service account Firebase Authentication user-verification permissions. Store server credentials in the platform secret manager; never commit them.
+4. Generate independent random hexadecimal values for `INTERNAL_API_SECRET` and `POSTGRES_PASSWORD` (for example, `python -c "import secrets; print(secrets.token_hex(32))"`). Hex avoids URL parsing problems in the PostgreSQL connection string. Keep secrets in the deployment platform's secret store rather than a checked-in file.
+5. Put the trained artifacts in the expected directories, or set `MODEL_EXPERIMENTS_DIR` and `NLP_MODEL_DIR` to their host locations. Do not commit the model files.
+6. Start the stack:
 
    ```powershell
    docker compose --env-file .env up --build -d
@@ -104,24 +116,24 @@ Open [http://localhost:3000](http://localhost:3000). Frontend calls use the same
    docker compose logs -f api web
    ```
 
-6. Open `http://localhost:3000` locally, or configure HTTPS on the public reverse proxy and update `NEXTAUTH_URL` to the external HTTPS origin.
+7. Open `http://localhost:3000` locally, or configure HTTPS on the public reverse proxy. Set the Firebase authorized domain to the public hostname.
 
 The default Compose setup uses PostgreSQL 17 and MLflow 3.18.0. It publishes only the web port. Set `WEB_PORT` to a different local port if needed. `NEXT_PUBLIC_MAP_TILE_URL` is a public build-time setting; choose a map tile provider whose usage terms and capacity fit the deployment. The default OpenStreetMap tile endpoint is suitable for development, not a guaranteed production tile service. Configure `ROADSIGHT_FRONTEND_ORIGINS` only when a separate trusted browser origin must call the API; normal deployments use the same-origin proxy.
 
-### OIDC roles
+### Firebase roles and access control
 
-This app accepts a hosted OpenID Connect issuer with standard discovery metadata. Role assignment uses only a provider-verified email (`email_verified: true`) and explicit email allowlists. Accounts without a verified email remain viewers. Configure your provider to return the verified email claim. Role assignment currently uses:
+Firebase verifies Google identity. The Next.js server verifies the Firebase ID token and exchanges it for a secure, HttpOnly session cookie. FastAPI never trusts a role supplied by browser JavaScript: Next.js signs a short-lived internal token with the verified Firebase UID and server-assigned role, and FastAPI verifies that token independently. Role assignment uses Firebase custom claims or verified email allowlists:
 
 | Allowlist | Role | Capabilities |
 | --- | --- | --- |
-| `AUTH_ADMIN_EMAILS` | admin | inspect, view, monitor, review, administer |
-| `AUTH_REVIEWER_EMAILS` | reviewer | inspect, view, monitor, review records |
-| `AUTH_INSPECTOR_EMAILS` | inspector | create inspections and complaints, view own workspace data |
-| no allowlist match | viewer | view workspace and submit complaint analysis |
+| `AUTH_ADMIN_EMAILS` or trusted `admin` claim | admin | inspect, view, monitor, review, administer |
+| `AUTH_REVIEWER_EMAILS` or trusted `reviewer` claim | reviewer | inspect, view, monitor, review records |
+| `AUTH_INSPECTOR_EMAILS` or trusted `inspector` claim | inspector | create inspections and complaints, view workspace data |
+| any other verified Google account | inspector | create inspections and complaints, view workspace data |
 
-Reviewers and admins can read complaint history. Review updates require reviewer or admin role. Inspection uploads require inspector, reviewer, or admin role. Configure the lists with exact email addresses from the verified OIDC identity. For larger deployments, replace email allowlists with provider group/role claims and document the claim mapping. Enforce MFA and account lifecycle policy in the identity provider.
+Reviewers and admins can read complaint history and submit review decisions. Inspection uploads require inspector, reviewer, or admin role. Configure the lists with exact verified Google email addresses. For larger deployments, use Firebase custom claims managed by a trusted Admin SDK service; never let a browser edit its own role. Enable MFA and account lifecycle policy in Firebase Authentication where appropriate.
 
-The Next.js server owns the provider session and keeps provider tokens out of browser JavaScript. It creates a five-minute HS256 token for FastAPI using `INTERNAL_API_SECRET`; both services must have the same value. FastAPI validates issuer, audience, expiry, signature, and role. Production startup fails if the internal signing secret is absent, too short, or still the local default.
+The Firebase session cookie stays HttpOnly and is not readable by browser JavaScript. The Next.js server creates a five-minute HS256 token for FastAPI using `INTERNAL_API_SECRET`; both services must have the same value. FastAPI validates issuer, audience, expiry, signature, and role. Production startup fails if the internal signing secret is absent, too short, or still the local default.
 
 ## Data, migration, backup, and recovery
 

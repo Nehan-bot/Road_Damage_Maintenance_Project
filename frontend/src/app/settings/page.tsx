@@ -1,20 +1,22 @@
 
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import {
-  ArrowLeft, Check, Monitor, Moon, Palette, Server,
+  Check, Monitor, Moon, Palette, RefreshCw, Server,
   Settings as SettingsIcon, ShieldCheck, Sun, Info,
 } from "lucide-react";
 
+import AppShell from "@/components/app-shell";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 
 type Theme = "light" | "dark" | "system";
 
 const THEME_KEY = "roadsight-theme";
+const REFRESH_KEY = "roadsight-dashboard-refresh";
+const MOTION_KEY = "roadsight-reduced-motion";
 
 function subscribeTheme(onStoreChange: () => void) {
   window.addEventListener("storage", onStoreChange);
@@ -53,6 +55,26 @@ function applyThemeToDom(selected: Theme) {
   document.documentElement.style.colorScheme = dark ? "dark" : "light";
 }
 
+function subscribePreferences(onStoreChange: () => void) {
+  window.addEventListener("storage", onStoreChange);
+  window.addEventListener("roadsight-refresh-change", onStoreChange);
+  window.addEventListener("roadsight-motion-change", onStoreChange);
+  return () => {
+    window.removeEventListener("storage", onStoreChange);
+    window.removeEventListener("roadsight-refresh-change", onStoreChange);
+    window.removeEventListener("roadsight-motion-change", onStoreChange);
+  };
+}
+
+function getRefreshSnapshot() {
+  const value = localStorage.getItem(REFRESH_KEY) || "0";
+  return ["0", "30", "60", "300"].includes(value) ? value : "0";
+}
+
+function getMotionSnapshot() {
+  return localStorage.getItem(MOTION_KEY) === "true";
+}
+
 export default function SettingsPage() {
   const theme = useSyncExternalStore(
     subscribeTheme,
@@ -60,6 +82,8 @@ export default function SettingsPage() {
     getServerThemeSnapshot
   );
   const [apiStatus, setApiStatus] = useState<"checking" | "online" | "offline">("checking");
+  const refreshSeconds = useSyncExternalStore(subscribePreferences, getRefreshSnapshot, () => "0");
+  const reducedMotion = useSyncExternalStore(subscribePreferences, getMotionSnapshot, () => false);
 
   const apiUrl = "/api/backend";
 
@@ -68,23 +92,25 @@ export default function SettingsPage() {
   }, [theme]);
 
   useEffect(() => {
+    document.documentElement.classList.toggle("reduced-motion", reducedMotion);
+  }, [reducedMotion]);
+
+  const checkApi = useCallback(async () => {
+    setApiStatus("checking");
+    try {
+      const response = await fetch(`${apiUrl}/ready`, { cache: "no-store" });
+      setApiStatus(response.ok ? "online" : "offline");
+    } catch {
+      setApiStatus("offline");
+    }
+  }, [apiUrl]);
+
+  useEffect(() => {
     let cancelled = false;
-
     fetch(`${apiUrl}/ready`, { cache: "no-store" })
-      .then((response) => {
-        if (!cancelled) {
-          setApiStatus(response.ok ? "online" : "offline");
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setApiStatus("offline");
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
+      .then((response) => { if (!cancelled) setApiStatus(response.ok ? "online" : "offline"); })
+      .catch(() => { if (!cancelled) setApiStatus("offline"); });
+    return () => { cancelled = true; };
   }, [apiUrl]);
 
   function chooseTheme(selected: Theme) {
@@ -103,6 +129,16 @@ export default function SettingsPage() {
     );
   }
 
+  function chooseRefreshInterval(value: string) {
+    localStorage.setItem(REFRESH_KEY, value);
+    window.dispatchEvent(new Event("roadsight-refresh-change"));
+  }
+
+  function chooseReducedMotion(enabled: boolean) {
+    localStorage.setItem(MOTION_KEY, String(enabled));
+    window.dispatchEvent(new Event("roadsight-motion-change"));
+  }
+
   const themes = [
     { id: "light" as const, label: "Light", description: "Bright surfaces and crisp contrast", icon: Sun },
     { id: "dark" as const, label: "Dark", description: "Deep surfaces and reduced brightness", icon: Moon },
@@ -110,28 +146,7 @@ export default function SettingsPage() {
   ];
 
   return (
-    <main className="min-h-screen bg-background text-foreground">
-      <header className="sticky top-0 z-20 border-b border-border bg-background/90 px-5 py-4 backdrop-blur-xl sm:px-8">
-        <div className="mx-auto flex max-w-5xl items-center gap-3">
-          <Link href="/dashboard" aria-label="Back to dashboard" className="rounded-xl border border-border p-2 hover:bg-muted">
-            <ArrowLeft className="size-4" />
-          </Link>
-          <div className="flex items-center gap-3">
-            <Image
-              src="/Assets/wmremove-transformed.png"
-              alt="RoadSight AI logo"
-              width={40}
-              height={40}
-              className="size-10 rounded-xl bg-slate-900 object-cover mix-blend-screen"
-            />
-            <div>
-              <p className="text-xs text-muted-foreground">RoadSight AI / Preferences</p>
-              <h1 className="text-lg font-bold">Settings</h1>
-            </div>
-          </div>
-        </div>
-      </header>
-
+    <AppShell>
       <div className="mx-auto max-w-5xl space-y-8 p-5 sm:p-8">
         <section>
           <div className="mb-2 flex items-center gap-2 text-primary">
@@ -149,6 +164,7 @@ export default function SettingsPage() {
             <a href="#general" className="flex items-center gap-3 rounded-xl bg-primary/10 px-3 py-3 text-sm font-semibold text-primary"><SettingsIcon className="size-4" /> General</a>
             <a href="#appearance" className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm text-muted-foreground hover:bg-muted"><Palette className="size-4" /> Appearance</a>
             <a href="#connection" className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm text-muted-foreground hover:bg-muted"><Server className="size-4" /> Connection</a>
+            <a href="#behavior" className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm text-muted-foreground hover:bg-muted"><RefreshCw className="size-4" /> Behavior</a>
             <a href="#about" className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm text-muted-foreground hover:bg-muted"><Info className="size-4" /> About</a>
           </aside>
 
@@ -213,6 +229,25 @@ export default function SettingsPage() {
               </CardContent>
             </Card>
 
+            <Card id="behavior" className="dashboard-card scroll-mt-24">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2"><RefreshCw className="size-5 text-primary" /> Workspace behavior</CardTitle>
+                <CardDescription>Control dashboard refresh traffic and motion effects on this device.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-5">
+                <label className="flex flex-col justify-between gap-3 rounded-xl bg-muted/60 p-4 sm:flex-row sm:items-center">
+                  <span><span className="block text-sm font-semibold">Dashboard auto-refresh</span><span className="mt-1 block text-xs text-muted-foreground">Refreshes dashboard and model monitoring data while the page is open.</span></span>
+                  <select value={refreshSeconds} onChange={(event) => chooseRefreshInterval(event.target.value)} className="rounded-lg border border-border bg-background px-3 py-2 text-sm">
+                    <option value="0">Off</option><option value="30">Every 30 seconds</option><option value="60">Every minute</option><option value="300">Every 5 minutes</option>
+                  </select>
+                </label>
+                <label className="flex items-center justify-between gap-4 rounded-xl bg-muted/60 p-4">
+                  <span><span className="block text-sm font-semibold">Reduce animation</span><span className="mt-1 block text-xs text-muted-foreground">Reduce transitions and movement across the app.</span></span>
+                  <input type="checkbox" checked={reducedMotion} onChange={(event) => chooseReducedMotion(event.target.checked)} className="size-4 accent-slate-600" />
+                </label>
+              </CardContent>
+            </Card>
+
             <Card id="connection" className="dashboard-card scroll-mt-24">
               <CardHeader>
                 <CardTitle className="flex items-center gap-2"><Server className="size-5 text-primary" /> Connection</CardTitle>
@@ -234,6 +269,7 @@ export default function SettingsPage() {
                     {apiStatus === "checking" ? "Checking…" : apiStatus === "online" ? "Connected" : "Unavailable"}
                   </Badge>
                 </div>
+                <button type="button" onClick={() => void checkApi()} disabled={apiStatus === "checking"} className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-semibold transition hover:bg-muted disabled:opacity-60"><RefreshCw className={`size-4 ${apiStatus === "checking" ? "animate-spin" : ""}`} /> Retry connection check</button>
                 <p className="text-xs leading-5 text-muted-foreground">
                   Backend address is configured server-side with BACKEND_INTERNAL_URL and is never exposed to the browser.
                 </p>
@@ -264,6 +300,6 @@ export default function SettingsPage() {
           </div>
         </div>
       </div>
-    </main>
+    </AppShell>
   );
 }

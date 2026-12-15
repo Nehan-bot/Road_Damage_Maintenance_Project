@@ -2,15 +2,13 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import Link from "next/link";
-import Image from "next/image";
 import {
   AlertTriangle,
-  ArrowLeft,
   ClipboardList,
   Loader2,
   Send,
 } from "lucide-react";
+import AppShell from "@/components/app-shell";
 
 const API_URL = "/api/backend";
 
@@ -206,35 +204,14 @@ export default function ComplaintsPage() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 p-4 md:p-8">
+    <AppShell>
       <div className="mx-auto max-w-6xl space-y-6">
         <header>
-          <Link
-            href="/dashboard"
-            className="mb-3 inline-flex items-center gap-2 text-sm text-slate-500 hover:text-slate-900"
-          >
-            <ArrowLeft className="size-4" />
-            Back to dashboard
-          </Link>
-
-          <div className="flex items-center gap-3">
-            <Image
-              src="/Assets/wmremove-transformed.png"
-              alt="RoadSight AI logo"
-              width={44}
-              height={44}
-              className="size-11 rounded-xl bg-slate-900 object-cover mix-blend-screen"
-            />
-            <p className="text-sm font-medium text-slate-500">
-              RoadSight AI / NLP
-            </p>
-          </div>
-
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">
+          <h1 className="text-3xl font-semibold tracking-tight text-foreground">
             Road complaint analysis
           </h1>
 
-          <p className="mt-2 text-sm text-slate-500">
+          <p className="mt-2 text-sm text-muted-foreground">
             Analyze road damage, estimated urgency and mentioned location from
             complaint text using trained NLP models.
           </p>
@@ -255,12 +232,12 @@ export default function ComplaintsPage() {
         </div>
 
         <div className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
-          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <h2 className="text-lg font-semibold text-slate-900">
+          <section className="dashboard-card rounded-2xl border border-border bg-card p-6 shadow-sm">
+            <h2 className="text-lg font-semibold text-foreground">
               Submit a road complaint
             </h2>
 
-            <p className="mt-1 text-sm text-slate-500">
+            <p className="mt-1 text-sm text-muted-foreground">
               Describe the damage and where it was noticed.
             </p>
 
@@ -271,10 +248,10 @@ export default function ComplaintsPage() {
                 rows={7}
                 maxLength={3000}
                 placeholder="Example: There is a large pothole near the bus stop. Vehicles are swerving and the road is dangerous."
-                className="w-full resize-y rounded-xl border border-slate-200 p-4 text-sm leading-6 text-slate-800 outline-none focus:border-slate-400"
+                className="w-full resize-y rounded-xl border border-border bg-background p-4 text-sm leading-6 text-foreground outline-none focus:border-primary"
               />
 
-              <div className="flex items-center justify-between text-xs text-slate-400">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
                 <span>Minimum 10 characters</span>
                 <span>{text.length}/3000</span>
               </div>
@@ -305,31 +282,31 @@ export default function ComplaintsPage() {
             </form>
           </section>
 
-          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <h2 className="text-lg font-semibold text-slate-900">
+          <section className="dashboard-card rounded-2xl border border-border bg-card p-6 shadow-sm">
+            <h2 className="text-lg font-semibold text-foreground">
               Analysis result
             </h2>
 
             {!result ? (
               <div className="mt-8 flex flex-col items-center justify-center text-center">
-                <ClipboardList className="size-10 text-slate-300" />
-                <p className="mt-3 text-sm text-slate-500">
+                <ClipboardList className="size-10 text-muted-foreground" />
+                <p className="mt-3 text-sm text-muted-foreground">
                   Submit a complaint to see the analysis.
                 </p>
               </div>
             ) : (
               <div className="mt-5 space-y-5">
                 <div>
-                  <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                     Complaint ID
                   </p>
-                  <p className="mt-1 text-2xl font-semibold text-slate-900">
+                  <p className="mt-1 text-2xl font-semibold text-foreground">
                     #{result.id}
                   </p>
                 </div>
 
                 <div>
-                  <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                     Estimated urgency
                   </p>
                   <span
@@ -338,42 +315,42 @@ export default function ComplaintsPage() {
                     {result.urgency}
                   </span>
 
-                  <p className="mt-2 text-sm text-slate-600">
+                  <p className="mt-2 text-sm text-muted-foreground">
                     Model confidence:{" "}
-                    <span className="font-semibold text-slate-900">
+                    <span className="font-semibold text-foreground">
                       {confidencePercent(result.urgency_confidence)}
                     </span>
                   </p>
                 </div>
 
                 <div>
-                  <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                     Damage type
                   </p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {getDamageTypes(result).map((damage) => (
                       <span
                         key={damage}
-                        className="rounded-lg bg-slate-100 px-3 py-1.5 text-sm font-medium text-slate-700"
+                        className="rounded-lg bg-muted px-3 py-1.5 text-sm font-medium text-foreground"
                       >
                         {damage}
                       </span>
                     ))}
                   </div>
 
-                  <p className="mt-2 text-sm text-slate-600">
+                  <p className="mt-2 text-sm text-muted-foreground">
                     Model confidence:{" "}
-                    <span className="font-semibold text-slate-900">
+                    <span className="font-semibold text-foreground">
                       {confidencePercent(result.damage_confidence)}
                     </span>
                   </p>
                 </div>
 
                 <div>
-                  <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                     Mentioned location
                   </p>
-                  <p className="mt-1 font-medium text-slate-800">
+                  <p className="mt-1 font-medium text-foreground">
                     {result.location_text || "Not identified"}
                   </p>
                   <p className="mt-1 text-xs text-amber-700">
@@ -382,16 +359,16 @@ export default function ComplaintsPage() {
                 </div>
 
                 <div>
-                  <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                     NLP summary
                   </p>
-                  <p className="mt-1 text-sm leading-6 text-slate-700">
+                  <p className="mt-1 text-sm leading-6 text-foreground">
                     {result.summary}
                   </p>
                 </div>
 
-                <div className="rounded-lg bg-slate-50 p-3">
-                  <p className="text-xs text-slate-500">
+                <div className="rounded-lg bg-muted/60 p-3">
+                  <p className="text-xs text-muted-foreground">
                     Model: {result.nlp_model || "Trained NLP model"}
                   </p>
                 </div>
@@ -400,19 +377,19 @@ export default function ComplaintsPage() {
           </section>
         </div>
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <section className="dashboard-card rounded-2xl border border-border bg-card p-6 shadow-sm">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-lg font-semibold text-slate-900">
+            <h2 className="text-lg font-semibold text-foreground">
               Complaint history
             </h2>
-            <span className="text-sm text-slate-500">
+            <span className="text-sm text-muted-foreground">
               {history.length} records
             </span>
           </div>
-          {historyMessage && <p role="status" className="mt-3 text-sm text-slate-500">{historyMessage}</p>}
+          {historyMessage && <p role="status" className="mt-3 text-sm text-muted-foreground">{historyMessage}</p>}
 
           {history.length === 0 ? (
-            <p className="mt-5 text-sm text-slate-500">
+            <p className="mt-5 text-sm text-muted-foreground">
               No complaints have been analyzed yet.
             </p>
           ) : (
@@ -420,10 +397,10 @@ export default function ComplaintsPage() {
               {history.map((complaint) => (
                 <div
                   key={complaint.id}
-                  className="rounded-xl border border-slate-100 p-4"
+                  className="rounded-xl border border-border p-4"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="font-medium text-slate-800">
+                    <p className="font-medium text-foreground">
                       Complaint #{complaint.id}
                     </p>
                     <span
@@ -433,42 +410,42 @@ export default function ComplaintsPage() {
                     </span>
                   </div>
 
-                  <p className="mt-2 text-sm text-slate-600">
+                  <p className="mt-2 text-sm text-muted-foreground">
                     {complaint.summary}
                   </p>
 
-                  <div className="mt-3 grid gap-2 text-xs text-slate-500 sm:grid-cols-2">
+                  <div className="mt-3 grid gap-2 text-xs text-muted-foreground sm:grid-cols-2">
                     <p>
                       Damage confidence:{" "}
-                      <span className="font-medium text-slate-700">
+                      <span className="font-medium text-foreground">
                         {confidencePercent(complaint.damage_confidence)}
                       </span>
                     </p>
                     <p>
                       Urgency confidence:{" "}
-                      <span className="font-medium text-slate-700">
+                      <span className="font-medium text-foreground">
                         {confidencePercent(complaint.urgency_confidence)}
                       </span>
                     </p>
                   </div>
 
-                  <p className="mt-2 line-clamp-2 text-xs text-slate-400">
+                  <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">
                     {complaint.complaint_text}
                   </p>
                   {canReviewHistory && (
-                    <form onSubmit={(event) => reviewComplaint(event, complaint.id)} className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-2">
-                      <label className="text-xs font-medium text-slate-600">Human damage label
-                        <select name="human_damage_type" defaultValue={complaint.human_damage_type || complaint.damage_type || "other"} className="mt-1 w-full rounded-lg border border-slate-200 bg-white p-2">
+                    <form onSubmit={(event) => reviewComplaint(event, complaint.id)} className="mt-4 grid gap-3 rounded-xl bg-muted/60 p-3 sm:grid-cols-2">
+                      <label className="text-xs font-medium text-muted-foreground">Human damage label
+                        <select name="human_damage_type" defaultValue={complaint.human_damage_type || complaint.damage_type || "other"} className="mt-1 w-full rounded-lg border border-border bg-background p-2">
                           {["alligator crack", "longitudinal crack", "other", "pothole", "transverse crack"].map((label) => <option key={label}>{label}</option>)}
                         </select>
                       </label>
-                      <label className="text-xs font-medium text-slate-600">Human urgency
-                        <select name="human_urgency" defaultValue={complaint.human_urgency || complaint.urgency} className="mt-1 w-full rounded-lg border border-slate-200 bg-white p-2">
+                      <label className="text-xs font-medium text-muted-foreground">Human urgency
+                        <select name="human_urgency" defaultValue={complaint.human_urgency || complaint.urgency} className="mt-1 w-full rounded-lg border border-border bg-background p-2">
                           {["High", "Medium", "Low"].map((level) => <option key={level}>{level}</option>)}
                         </select>
                       </label>
-                      <input name="review_note" maxLength={2000} placeholder="Reviewer note (optional)" className="rounded-lg border border-slate-200 bg-white p-2 text-sm sm:col-span-2" />
-                      <p className="text-xs text-slate-500 sm:col-span-2">Review status: {complaint.review_status || "pending"}</p>
+                      <input name="review_note" maxLength={2000} placeholder="Reviewer note (optional)" className="rounded-lg border border-border bg-background p-2 text-sm sm:col-span-2" />
+                      <p className="text-xs text-muted-foreground sm:col-span-2">Review status: {complaint.review_status || "pending"}</p>
                       <div className="flex flex-wrap gap-2 sm:col-span-2">
                         <button name="decision" value="confirmed" className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white">Confirm</button>
                         <button name="decision" value="corrected" className="rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white">Save correction</button>
@@ -482,10 +459,10 @@ export default function ComplaintsPage() {
           )}
         </section>
 
-        <p className="text-center text-xs text-slate-400">
+        <p className="text-center text-xs text-muted-foreground">
           RoadSight AI · NLP complaint analysis prototype
         </p>
       </div>
-    </main>
+    </AppShell>
   );
 }

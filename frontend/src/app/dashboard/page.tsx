@@ -290,6 +290,7 @@ export default function DashboardPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [mobileMenu, setMobileMenu] = useState(false);
+  const [refreshSeconds, setRefreshSeconds] = useState(0);
   const theme = useSyncExternalStore(
     subscribeTheme,
     getDashboardThemeSnapshot,
@@ -300,6 +301,16 @@ export default function DashboardPage() {
     document.documentElement.classList.toggle("dark", theme === "dark");
     document.documentElement.style.colorScheme = theme;
   }, [theme]);
+
+  useEffect(() => {
+    const readRefreshPreference = () => {
+      const value = Number(localStorage.getItem("roadsight-dashboard-refresh"));
+      setRefreshSeconds([0, 30, 60, 300].includes(value) ? value : 0);
+    };
+    readRefreshPreference();
+    window.addEventListener("roadsight-refresh-change", readRefreshPreference);
+    return () => window.removeEventListener("roadsight-refresh-change", readRefreshPreference);
+  }, []);
 
   const toggleTheme = () => {
     const next = theme === "dark" ? "light" : "dark";
@@ -413,6 +424,12 @@ export default function DashboardPage() {
     void fetchDashboardData();
   }, [fetchDashboardData]);
 
+  useEffect(() => {
+    if (!refreshSeconds) return;
+    const timer = window.setInterval(() => void fetchDashboardData(), refreshSeconds * 1000);
+    return () => window.clearInterval(timer);
+  }, [fetchDashboardData, refreshSeconds]);
+
   const analytics = useMemo(() => {
     const classCounts = summary?.class_counts ?? Object.fromEntries(DAMAGE_CLASSES.map((name) => [name, 0]));
     const high = summary?.priority_counts?.High ?? 0;
@@ -495,13 +512,13 @@ export default function DashboardPage() {
         {/* Sidebar */}
         <aside className="sticky top-0 hidden h-screen w-[260px] shrink-0 flex-col overflow-y-auto border-r border-sidebar-border bg-sidebar p-5 text-sidebar-foreground md:flex">
           <Link href="/dashboard" className="flex items-center gap-3 px-2 py-3">
-            <div className="flex size-11 items-center justify-center overflow-hidden rounded-2xl bg-sidebar-primary shadow-lg">
+            <div className="flex size-11 items-center justify-center overflow-hidden rounded-2xl bg-sidebar-accent">
               <Image
                 src="/Assets/wmremove-transformed.png"
                 alt="RoadSight AI logo"
                 width={44}
                 height={44}
-                className="size-full object-cover mix-blend-screen"
+                className="size-full object-contain"
               />
             </div>
             <div>
@@ -1444,13 +1461,13 @@ export default function DashboardPage() {
           <aside className="animate-slide-in-right absolute inset-y-0 left-0 flex w-[min(84vw,320px)] flex-col bg-sidebar p-5 text-sidebar-foreground shadow-2xl">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="flex size-10 items-center justify-center overflow-hidden rounded-xl bg-sidebar-primary">
+                <div className="flex size-10 items-center justify-center overflow-hidden rounded-xl bg-sidebar-accent">
                   <Image
                     src="/Assets/wmremove-transformed.png"
                     alt="RoadSight AI logo"
                     width={40}
                     height={40}
-                    className="size-full object-cover mix-blend-screen"
+                    className="size-full object-contain"
                   />
                 </div>
                 <div>

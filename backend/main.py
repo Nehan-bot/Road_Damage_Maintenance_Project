@@ -36,6 +36,7 @@ from backend.complaints import (
     startup_complaints,
 )
 from backend.mlflow_monitoring import (
+    MLFLOW_TRACKING_URI,
     log_inference_run,
     get_inference_monitoring_summary,
 )
@@ -383,7 +384,7 @@ def readiness():
         "yolo_model": yolo_model is not None,
         "priority_model": priority_model is not None,
         "complaint_nlp_models": complaint_models_loaded(),
-        "mlflow_configured": bool(os.getenv("MLFLOW_TRACKING_URI")),
+        "mlflow_configured": bool(MLFLOW_TRACKING_URI),
     }
     core_ready = all(
         components[key]

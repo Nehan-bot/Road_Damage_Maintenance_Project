@@ -12,11 +12,19 @@ test("dashboard is either reachable locally or protected by sign-in", async () =
   const response = await fetch(`${baseUrl}/dashboard`, { redirect: "manual" });
   assert.ok([200, 307, 308].includes(response.status), `dashboard returned ${response.status}`);
   if (response.status !== 200) {
-    assert.match(response.headers.get("location") || "", /api\/auth\/signin/);
+    assert.match(response.headers.get("location") || "", /\/login/);
   }
 });
 
-test("same-origin backend proxy returns an API response instead of a missing route", async () => {
+test("user and administrator Firebase login pages are served", async () => {
+  for (const role of ["user", "admin"]) {
+    const response = await fetch(`${baseUrl}/login/${role}`);
+    assert.equal(response.status, 200, `${role} login page returned ${response.status}`);
+    assert.match(await response.text(), /Continue with Google/);
+  }
+});
+
+test("same-origin backend proxy requires a Firebase session", async () => {
   const response = await fetch(`${baseUrl}/api/backend/live`, { redirect: "manual" });
-  assert.notEqual(response.status, 404, "backend proxy route must be registered");
+  assert.equal(response.status, 401, "unauthenticated API requests must not reach FastAPI");
 });
