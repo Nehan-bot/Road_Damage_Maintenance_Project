@@ -8,7 +8,7 @@ import {
   Activity, AlertTriangle, ArrowLeft, ArrowUpRight, Camera, CheckCircle2,
   ChevronRight, Clock3, Gauge, History, LayoutDashboard, MapPin,
   Menu, Moon, RefreshCw, Settings, ShieldCheck, Sun, Timer,
-  TrendingUp, Upload, Wifi, WifiOff, X, XCircle,
+  TrendingUp, Upload, WifiOff, X, XCircle,
 } from "lucide-react";
 import {
   Area, AreaChart, CartesianGrid, Cell, Pie, PieChart,
@@ -519,8 +519,6 @@ export default function DashboardPage() {
     fill: DAMAGE_COLORS[name],
   }));
 
-  const apiConnected = !apiError;
-
   return (
     <main className="min-h-screen bg-background text-foreground">
       <div className="flex min-h-screen">
@@ -572,21 +570,6 @@ export default function DashboardPage() {
             })}
           </nav>
 
-          <div className="mt-auto rounded-2xl border border-sidebar-border bg-sidebar-accent/40 p-4">
-            <div className="flex items-center gap-2 text-sm font-semibold">
-              <span
-                className={`size-2 rounded-full ${
-                  apiConnected ? "bg-emerald-400" : "bg-rose-400"
-                }`}
-              />
-              System status
-            </div>
-            <p className="mt-2 text-xs leading-5 text-sidebar-foreground/55">
-              {apiConnected
-                ? "Backend connection available."
-                : "Backend API unavailable. Start FastAPI to load inspection data."}
-            </p>
-          </div>
         </aside>
 
         <section className="relative isolate min-w-0 flex-1">
@@ -628,17 +611,6 @@ export default function DashboardPage() {
             </div>
 
             <div className="flex items-center gap-2">
-              <div className="hidden items-center gap-2 rounded-full border border-border bg-card px-3 py-2 text-xs sm:flex">
-                {apiConnected ? (
-                  <Wifi className="size-3.5 text-emerald-500" />
-                ) : (
-                  <WifiOff className="size-3.5 text-rose-500" />
-                )}
-                <span className="text-muted-foreground">
-                  {apiConnected ? "API connected" : "API disconnected"}
-                </span>
-              </div>
-
               <button
                 type="button"
                 onClick={toggleTheme}
@@ -991,17 +963,6 @@ export default function DashboardPage() {
                 eyebrow="YOLO26s · MLFLOW"
                 title="Model performance"
                 description="Runtime metrics recorded by the inference monitoring experiment."
-                action={
-                  <Badge variant="outline" className="w-fit rounded-full px-3 py-1.5">
-                    {monitoringLoading
-                      ? "Connecting"
-                      : monitoringError
-                        ? "Reconnecting"
-                        : monitoring
-                          ? "Monitoring connected"
-                          : "Unavailable"}
-                  </Badge>
-                }
               />
 
               {monitoringError && (

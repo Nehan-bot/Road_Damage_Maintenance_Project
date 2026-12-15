@@ -133,51 +133,51 @@
 .dark {
   color-scheme: dark;
 
-  --background: #0b1120;
-  --foreground: #e8eefb;
+  --background: #000000;
+  --foreground: #f5f5f5;
 
-  --card: #131e32;
-  --card-foreground: #e8eefb;
+  --card: #080808;
+  --card-foreground: #f5f5f5;
 
-  --popover: #17243b;
-  --popover-foreground: #e8eefb;
+  --popover: #0a0a0a;
+  --popover-foreground: #f5f5f5;
 
-  --primary: #7294ff;
-  --primary-foreground: #0b1120;
+  --primary: #e5e5e5;
+  --primary-foreground: #000000;
 
-  --secondary: #1d2b43;
-  --secondary-foreground: #e3ebfb;
+  --secondary: #111111;
+  --secondary-foreground: #ededed;
 
-  --muted: #1b2940;
-  --muted-foreground: #9aaac4;
+  --muted: #101010;
+  --muted-foreground: #a3a3a3;
 
-  --accent: #1d3158;
-  --accent-foreground: #9db5ff;
+  --accent: #171717;
+  --accent-foreground: #f5f5f5;
 
   --destructive: #f07171;
 
-  --border: #263650;
-  --input: #2b3b57;
-  --ring: #7294ff;
+  --border: #242424;
+  --input: #1b1b1b;
+  --ring: #a3a3a3;
 
-  --chart-1: #7294ff;
+  --chart-1: #a3a3a3;
   --chart-2: #2cc9b8;
   --chart-3: #f2bd62;
   --chart-4: #bd91ff;
   --chart-5: #ff858b;
 
-  --sidebar: #080e1b;
-  --sidebar-foreground: #c9d5ed;
-  --sidebar-primary: #7294ff;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #17243a;
+  --sidebar: #000000;
+  --sidebar-foreground: #e5e5e5;
+  --sidebar-primary: #f5f5f5;
+  --sidebar-primary-foreground: #000000;
+  --sidebar-accent: #111111;
   --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: #202e45;
-  --sidebar-ring: #7294ff;
+  --sidebar-border: #202020;
+  --sidebar-ring: #a3a3a3;
 
-  --surface-elevated: #17243a;
-  --surface-soft: #111c30;
-  --surface-hover: #1b2a43;
+  --surface-elevated: #080808;
+  --surface-soft: #050505;
+  --surface-hover: #111111;
 
   --shadow-card:
     0 2px 10px rgba(0, 0, 0, 0.12),
@@ -258,7 +258,7 @@
 }
 
 .dark * {
-  scrollbar-color: #425575 transparent;
+  scrollbar-color: #404040 transparent;
 }
 
 ::-webkit-scrollbar {
@@ -276,7 +276,7 @@
 }
 
 .dark ::-webkit-scrollbar-thumb {
-  background: #425575;
+  background: #404040;
 }
 
 ::-webkit-scrollbar-thumb:hover {
@@ -634,12 +634,18 @@
 }
 
 .dark .roadsight-leaflet-map .leaflet-control-attribution {
-  background: rgba(15, 23, 42, 0.85);
-  color: #cbd5e1;
+  background: rgba(0, 0, 0, 0.9);
+  color: #d4d4d4;
 }
 
 .dark .roadsight-leaflet-map .leaflet-control-attribution a {
-  color: #93c5fd;
+  color: #e5e5e5;
+}
+
+.dark .roadsight-leaflet-map .leaflet-popup-content-wrapper,
+.dark .roadsight-leaflet-map .leaflet-popup-tip {
+  background: #080808;
+  color: #f5f5f5;
 }
 /* RoadSight AI marker clusters */
 

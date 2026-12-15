@@ -229,15 +229,15 @@ function AppShellContent({ children }: AppShellProps) {
   );
 
   const sidebar = (
-    <div className="flex h-full flex-col bg-[#080f1e] text-slate-300">
+    <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
       {/* Brand */}
-      <div className="flex h-[78px] shrink-0 items-center justify-between border-b border-white/[0.07] px-6">
+      <div className="flex h-[78px] shrink-0 items-center justify-between border-b border-sidebar-border px-6">
         <Link
           href="/dashboard"
           className="flex items-center gap-3"
           onClick={() => setMobileOpen(false)}
         >
-          <div className="flex size-10 items-center justify-center overflow-hidden rounded-xl bg-[#15233c]">
+          <div className="flex size-10 items-center justify-center overflow-hidden rounded-xl bg-sidebar-accent">
             <Image
               src="/Assets/wmremove-transformed.png"
               alt="RoadSight AI logo"
@@ -248,11 +248,11 @@ function AppShellContent({ children }: AppShellProps) {
           </div>
 
           <div>
-            <p className="text-[17px] font-bold tracking-tight text-white">
+            <p className="text-[17px] font-bold tracking-tight text-sidebar-foreground">
               RoadSight <span className="text-white">AI</span>
             </p>
 
-            <p className="text-[9px] font-semibold uppercase tracking-[0.2em] text-slate-500">
+            <p className="text-[9px] font-semibold uppercase tracking-[0.2em] text-sidebar-foreground/50">
               Intelligent road analytics
             </p>
           </div>
@@ -288,15 +288,15 @@ function AppShellContent({ children }: AppShellProps) {
                 aria-current={active ? "page" : undefined}
                 className={`group relative flex items-center gap-3 rounded-xl px-3.5 py-3 text-[13px] font-semibold transition-colors duration-150 ${
                   active
-                    ? "bg-[#394b63] text-white shadow-lg shadow-black/20"
-                    : "text-slate-400 hover:bg-white/[0.06] hover:text-white"
+                    ? "bg-sidebar-primary text-sidebar-primary-foreground shadow-lg shadow-black/20"
+                    : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                 }`}
               >
                 <Icon
                   className={`size-[18px] shrink-0 ${
                     active
-                      ? "text-white"
-                      : "text-slate-500 group-hover:text-slate-200"
+                      ? "text-sidebar-primary-foreground"
+                      : "text-sidebar-foreground/55 group-hover:text-sidebar-foreground"
                   }`}
                 />
 
@@ -349,7 +349,7 @@ function AppShellContent({ children }: AppShellProps) {
   return (
     <div className="min-h-screen bg-background text-foreground">
       {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[252px] border-r border-[#1b2940] md:block">
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[252px] border-r border-sidebar-border md:block">
         {sidebar}
       </aside>
 
