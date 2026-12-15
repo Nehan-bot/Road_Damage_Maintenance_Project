@@ -49,7 +49,7 @@ The current `.gitignore` excludes model weight files. Obtain artifacts from the 
 
 ## Run locally in VS Code
 
-Use Python 3.12 and Node.js 22. Login is required in development and production. Configure Firebase before starting the web app; the frontend will explain which public settings are missing if they are not set.
+Use Python 3.12 and Node.js 24.12 or newer. Login is required in development and production. Configure Firebase before starting the web app; the frontend will explain which public settings are missing if they are not set.
 
 ### Configure Firebase for local development
 

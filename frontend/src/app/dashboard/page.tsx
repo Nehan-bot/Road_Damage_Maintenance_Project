@@ -592,11 +592,11 @@ export default function DashboardPage() {
         <section className="relative isolate min-w-0 flex-1">
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-0 bg-[url('/Assets/screen.jpeg')] bg-cover bg-center bg-fixed opacity-[0.13]"
+            className="pointer-events-none absolute inset-0 z-0 bg-[url('/Assets/dashboard-forest-road.jpg')] bg-cover bg-center bg-fixed brightness-110 contrast-110 saturate-110 opacity-[0.38]"
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-b from-background/75 via-background/85 to-background/95"
+            className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-b from-background/40 via-background/55 to-background/80"
           />
           {/* Header */}
           <header className="sticky top-0 z-30 flex min-h-[68px] items-center justify-between border-b border-border bg-background/85 px-4 backdrop-blur-xl sm:px-7 lg:px-9">
