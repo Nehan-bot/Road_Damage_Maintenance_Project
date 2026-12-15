@@ -108,7 +108,7 @@ export default function PriorityMapPage() {
     setError(null);
 
     try {
-      const response = await fetch(`${API_URL}/inspections`);
+      const response = await fetch(`${API_URL}/inspections?scope=map&limit=5000`);
 
       if (!response.ok) {
         throw new Error("Could not load inspection history.");
@@ -150,7 +150,7 @@ export default function PriorityMapPage() {
 
     async function fetchInitialInspections() {
       try {
-        const response = await fetch(`${API_URL}/inspections`);
+        const response = await fetch(`${API_URL}/inspections?scope=map&limit=5000`);
 
         if (!response.ok) {
           throw new Error("Could not load inspection history.");
@@ -371,13 +371,12 @@ export default function PriorityMapPage() {
         warning.style.color = "#b45309";
         warning.style.marginBottom = "8px";
 
-        const link = document.createElement("a");
-        link.href = `/history/${inspection.id}`;
-        link.textContent = "View inspection details";
-        link.style.fontWeight = "600";
-        link.style.color = "#1d4ed8";
+        const shared = document.createElement("div");
+        shared.textContent = "Shared maintenance summary; image details are private to the submitter.";
+        shared.style.fontSize = "11px";
+        shared.style.color = "#64748b";
 
-        popup.append(heading, place, priority, warning, link);
+        popup.append(heading, place, priority, warning, shared);
 
         marker.bindPopup(popup);
 
@@ -566,7 +565,7 @@ export default function PriorityMapPage() {
 
                   <div>
                     <p className="text-xs text-slate-500">
-                      Image filename
+                      Shared report
                     </p>
                     <p className="mt-1 break-all text-sm text-slate-800">
                       {selectedInspection.filename}
@@ -591,12 +590,9 @@ export default function PriorityMapPage() {
                     </p>
                   </div>
 
-                  <Link
-                    href={`/history/${selectedInspection.id}`}
-                    className="block rounded-xl bg-slate-900 px-4 py-3 text-center text-sm font-medium text-white hover:bg-slate-800"
-                  >
-                    View inspection details
-                  </Link>
+                  <p className="rounded-xl bg-slate-100 px-4 py-3 text-center text-xs text-slate-600">
+                    Shared map summary. Uploaded images and inspection history are private to the submitting account.
+                  </p>
                 </div>
               )}
             </section>

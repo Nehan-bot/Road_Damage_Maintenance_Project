@@ -24,9 +24,11 @@ from sqlalchemy import text
 from backend.auth import require_roles, require_user, validate_auth_configuration
 from backend.database import (
     get_dashboard_summary,
+    get_global_user_interaction_stats,
     init_db,
     save_inspection,
     list_inspections,
+    list_shared_map_inspections,
     get_inspection,
     review_inspection,
 )
@@ -411,7 +413,7 @@ async def predict(
     file: UploadFile = File(...),
     latitude: float | None = Form(default=None),
     longitude: float | None = Form(default=None),
-    _user: dict = Depends(require_roles("inspector")),
+    user: dict = Depends(require_roles("inspector")),
 ):
 
     # Validate uploaded file type.
@@ -527,6 +529,7 @@ async def predict(
         image_width=image.width,
         image_height=image.height,
         detections=detections,
+        owner_uid=user["sub"],
         image_path=relative_image_path,
         priority=priority_result["priority"],
         priority_confidence=priority_result[
@@ -587,7 +590,12 @@ def inference_monitoring(_user: dict = Depends(require_user)):
     """Return inference monitoring statistics from MLflow."""
 
     try:
-        return get_inference_monitoring_summary()
+        summary = get_inference_monitoring_summary()
+        summary.update(get_global_user_interaction_stats())
+        # Global monitoring is aggregate-only; per-inspection runs belong in
+        # the submitting user's private history.
+        summary["recent_runs"] = []
+        return summary
 
     except Exception as error:
         logger.exception(
@@ -607,15 +615,16 @@ def inference_monitoring(_user: dict = Depends(require_user)):
 # ---------------------------------------------------------
 
 @app.get("/dashboard/summary")
-def dashboard_summary(_user: dict = Depends(require_user)):
-    return get_dashboard_summary()
+def dashboard_summary(user: dict = Depends(require_user)):
+    return get_dashboard_summary(user["sub"])
 
 
 @app.get("/inspections")
 def inspection_history(
-    limit: int = Query(default=500, ge=1, le=500),
+    limit: int = Query(default=500, ge=1, le=5000),
     offset: int = Query(default=0, ge=0),
-    _user: dict = Depends(require_user),
+    scope: Literal["mine", "map"] = Query(default="mine"),
+    user: dict = Depends(require_user),
 ):
     """
     Return recent inspection summaries.
@@ -624,16 +633,18 @@ def inspection_history(
     Existing records without GPS coordinates remain valid.
     """
 
-    return list_inspections(limit=limit, offset=offset)
+    if scope == "map":
+        return list_shared_map_inspections(limit=limit)
+    return list_inspections(owner_uid=user["sub"], limit=limit, offset=offset)
 
 
 @app.get("/inspections/{inspection_id}")
 def inspection_detail(
     inspection_id: int,
-    _user: dict = Depends(require_user),
+    user: dict = Depends(require_user),
 ):
 
-    inspection = get_inspection(inspection_id)
+    inspection = get_inspection(inspection_id, user["sub"])
 
     if inspection is None:
         raise HTTPException(
@@ -664,6 +675,7 @@ def inspection_review(
             human_damage_types=request.human_damage_types,
             note=request.review_note,
             reviewer=user.get("email") or user.get("sub"),
+            owner_uid=user["sub"],
         )
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
@@ -675,10 +687,10 @@ def inspection_review(
 @app.get("/inspections/{inspection_id}/image")
 def inspection_image(
     inspection_id: int,
-    _user: dict = Depends(require_user),
+    user: dict = Depends(require_user),
 ):
 
-    inspection = get_inspection(inspection_id)
+    inspection = get_inspection(inspection_id, user["sub"])
 
     if inspection is None:
         raise HTTPException(

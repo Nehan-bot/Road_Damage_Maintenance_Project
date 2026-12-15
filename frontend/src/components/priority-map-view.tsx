@@ -220,18 +220,9 @@ function createPopupContent(inspection: MapInspection): string {
       </div>
       <div style="margin-top:5px">${categoryMarkup}</div>
 
-      <a href="/history/${inspection.id}" style="
-        display:block;
-        margin-top:14px;
-        padding:10px;
-        border-radius:8px;
-        background:#172554;
-        color:white;
-        text-align:center;
-        text-decoration:none;
-        font-size:12px;
-        font-weight:700;
-      ">Open inspection details →</a>
+      <div style="margin-top:12px;font-size:10px;color:#64748b">
+        Shared maintenance map · image details remain private to the submitter
+      </div>
     </div>
   `;
 }

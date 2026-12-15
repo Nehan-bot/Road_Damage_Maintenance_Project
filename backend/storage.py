@@ -37,6 +37,7 @@ class Inspection(Base):
     __tablename__ = "inspections"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    owner_uid: Mapped[str | None] = mapped_column(String(128), index=True)
     filename: Mapped[str] = mapped_column(String(512), nullable=False)
     created_at: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
     image_width: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -63,6 +64,7 @@ class Complaint(Base):
     __tablename__ = "complaints"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    owner_uid: Mapped[str | None] = mapped_column(String(128), index=True)
     complaint_text: Mapped[str] = mapped_column(Text, nullable=False)
     damage_type: Mapped[str] = mapped_column(String(64), nullable=False)
     urgency: Mapped[str] = mapped_column(String(24), nullable=False)

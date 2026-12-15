@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from typing import Literal
 
 import torch
+from sqlalchemy import select
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from transformers import AutoTokenizer, AutoModelForSequenceClassification
@@ -263,7 +264,7 @@ def startup_complaints():
 @router.post("/analyze")
 def analyze_and_save(
     request: ComplaintRequest,
-    _user: dict = Depends(require_user),
+    user: dict = Depends(require_user),
 ):
     text = request.text.strip()
 
@@ -291,6 +292,7 @@ def analyze_and_save(
 
     with SessionLocal() as session:
         complaint = Complaint(
+            owner_uid=user["sub"],
             complaint_text=text,
             damage_type=primary_damage,
             urgency=result["urgency"],
@@ -315,10 +317,11 @@ def analyze_and_save(
 
 
 @router.get("")
-def complaint_history(_user: dict = Depends(require_roles("inspector"))):
+def complaint_history(user: dict = Depends(require_roles("inspector"))):
     with SessionLocal() as session:
         rows = (
             session.query(Complaint)
+            .filter(Complaint.owner_uid == user["sub"])
             .order_by(Complaint.id.desc())
             .limit(100)
             .all()
@@ -353,7 +356,12 @@ def review_complaint(
     user: dict = Depends(require_roles("inspector")),
 ):
     with SessionLocal() as session:
-        complaint = session.get(Complaint, complaint_id)
+        complaint = session.scalar(
+            select(Complaint).where(
+                Complaint.id == complaint_id,
+                Complaint.owner_uid == user["sub"],
+            )
+        )
         if complaint is None:
             raise HTTPException(status_code=404, detail="Complaint not found.")
         complaint.review_status = request.decision

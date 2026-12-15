@@ -75,6 +75,8 @@ type MonitoringData = {
   average_confidence: number;
   total_detections: number;
   class_distribution: Record<string, number>;
+  participating_users: number;
+  total_interactions: number;
   recent_runs: MonitoringRun[];
 };
 
@@ -994,9 +996,25 @@ export default function DashboardPage() {
                 <MetricCard
                   title="Total inference runs"
                   value={monitoring?.total_runs ?? 0}
-                  description="Recorded MLflow runs"
+                  description="Shared count across all users"
                   icon={Activity}
                   tone="bg-blue-500/10 text-blue-600 dark:text-blue-400"
+                  loading={monitoringLoading}
+                />
+                <MetricCard
+                  title="Participating users"
+                  value={monitoring?.participating_users ?? 0}
+                  description="Accounts with an inspection or complaint"
+                  icon={History}
+                  tone="bg-cyan-500/10 text-cyan-700 dark:text-cyan-400"
+                  loading={monitoringLoading}
+                />
+                <MetricCard
+                  title="Total interactions"
+                  value={monitoring?.total_interactions ?? 0}
+                  description="Inspections plus complaint analyses"
+                  icon={TrendingUp}
+                  tone="bg-indigo-500/10 text-indigo-700 dark:text-indigo-400"
                   loading={monitoringLoading}
                 />
                 <MetricCard
@@ -1304,14 +1322,14 @@ export default function DashboardPage() {
                 <CardHeader>
                   <CardTitle>Recent inference runs</CardTitle>
                   <CardDescription>
-                    Latest records from your MLflow experiment.
+                    Individual runs are private. Shared monitoring above shows aggregate activity only.
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
                   {monitoringLoading ? (
                     <LoadingLines />
                   ) : !monitoringRuns.length ? (
-                    <EmptyChart message="No inference runs recorded yet" />
+                    <EmptyChart message="Individual run details are private to each user's history." />
                   ) : (
                     <div className="space-y-2">
                       {monitoringRuns.slice(0, 8).map((run) => (

@@ -42,6 +42,7 @@ def _upgrade_existing_schema() -> None:
     """Add the human-review columns to existing SQLite/Postgres tables."""
     additions = {
         "inspections": {
+            "owner_uid": "VARCHAR(128)",
             "review_status": "VARCHAR(24) NOT NULL DEFAULT 'pending'",
             "human_priority": "VARCHAR(32)",
             "human_damage_types_json": "TEXT",
@@ -50,6 +51,7 @@ def _upgrade_existing_schema() -> None:
             "reviewed_at": "VARCHAR(40)",
         },
         "complaints": {
+            "owner_uid": "VARCHAR(128)",
             "review_status": "VARCHAR(24) NOT NULL DEFAULT 'pending'",
             "human_damage_type": "VARCHAR(64)",
             "human_urgency": "VARCHAR(24)",
@@ -74,6 +76,12 @@ def _upgrade_existing_schema() -> None:
                         f'ALTER TABLE "{table_name}" '
                         f'ADD COLUMN "{column_name}" {column_type}'
                     )
+        for table_name in ("inspections", "complaints"):
+            if table_name in table_names:
+                connection.exec_driver_sql(
+                    f'CREATE INDEX IF NOT EXISTS "ix_{table_name}_owner_uid" '
+                    f'ON "{table_name}" ("owner_uid")'
+                )
 
 
 def _import_legacy_complaints() -> None:
@@ -149,7 +157,11 @@ def save_inspection(
     priority_probabilities=None,
     latitude=None,
     longitude=None,
+    owner_uid=None,
 ):
+    owner_uid = str(owner_uid or "").strip()
+    if not owner_uid:
+        raise ValueError("A signed-in Firebase user is required to save an inspection.")
     if (latitude is None) != (longitude is None):
         raise ValueError("Latitude and longitude must be provided together.")
 
@@ -163,6 +175,7 @@ def save_inspection(
 
     with SessionLocal() as session:
         record = Inspection(
+            owner_uid=owner_uid,
             filename=(filename or "uploaded_image")[:512],
             created_at=_now(),
             image_width=int(image_width),
@@ -221,12 +234,13 @@ def _inspection_summary(record: Inspection) -> dict:
     }
 
 
-def list_inspections(limit=500, offset=0):
+def list_inspections(owner_uid, limit=500, offset=0):
     limit = max(1, min(int(limit), 500))
     offset = max(0, int(offset))
     with SessionLocal() as session:
         records = session.scalars(
             select(Inspection)
+            .where(Inspection.owner_uid == owner_uid)
             .order_by(Inspection.id.desc())
             .offset(offset)
             .limit(limit)
@@ -234,9 +248,14 @@ def list_inspections(limit=500, offset=0):
         return [_inspection_summary(record) for record in records]
 
 
-def get_inspection(inspection_id):
+def get_inspection(inspection_id, owner_uid):
     with SessionLocal() as session:
-        record = session.get(Inspection, inspection_id)
+        record = session.scalar(
+            select(Inspection).where(
+                Inspection.id == inspection_id,
+                Inspection.owner_uid == owner_uid,
+            )
+        )
         if record is None:
             return None
 
@@ -267,12 +286,18 @@ def review_inspection(
     human_damage_types=None,
     note=None,
     reviewer=None,
+    owner_uid=None,
 ):
     if decision not in {"confirmed", "corrected", "needs_follow_up"}:
         raise ValueError("Unsupported human review decision.")
 
     with SessionLocal() as session:
-        record = session.get(Inspection, inspection_id)
+        record = session.scalar(
+            select(Inspection).where(
+                Inspection.id == inspection_id,
+                Inspection.owner_uid == owner_uid,
+            )
+        )
         if record is None:
             return None
         record.review_status = decision
@@ -285,23 +310,78 @@ def review_inspection(
         record.reviewed_at = _now()
         session.commit()
 
-    return get_inspection(inspection_id)
+    return get_inspection(inspection_id, owner_uid)
 
 
-def get_dashboard_summary() -> dict:
+def list_shared_map_inspections(limit=2000):
+    """Return location and damage summaries for the shared maintenance map."""
+    limit = max(1, min(int(limit), 5000))
+    with SessionLocal() as session:
+        records = session.scalars(
+            select(Inspection)
+            .order_by(Inspection.id.desc())
+            .limit(limit)
+        ).all()
+        return [
+            {
+                "id": record.id,
+                "filename": "Shared road maintenance report",
+                "created_at": record.created_at,
+                "detection_count": record.detection_count,
+                "priority": record.human_priority or record.priority,
+                "latitude": record.latitude,
+                "longitude": record.longitude,
+                "detections": [
+                    {
+                        "class_name": item.get("class_name", "unknown"),
+                        "confidence": item.get("confidence", 0.0),
+                    }
+                    for item in (_json(record.detections_json) or [])
+                ],
+            }
+            for record in records
+        ]
+
+
+def get_global_user_interaction_stats() -> dict:
+    """Aggregate participation counts without exposing another user's rows."""
+    with SessionLocal() as session:
+        inspection_users = set(
+            session.scalars(
+                select(Inspection.owner_uid).where(Inspection.owner_uid.is_not(None)).distinct()
+            ).all()
+        )
+        complaint_users = set(
+            session.scalars(
+                select(Complaint.owner_uid).where(Complaint.owner_uid.is_not(None)).distinct()
+            ).all()
+        )
+        inspections = session.scalar(select(func.count()).select_from(Inspection)) or 0
+        complaints = session.scalar(select(func.count()).select_from(Complaint)) or 0
+    return {
+        "participating_users": len(inspection_users | complaint_users),
+        "inspection_interactions": int(inspections),
+        "complaint_interactions": int(complaints),
+        "total_interactions": int(inspections + complaints),
+    }
+
+
+def get_dashboard_summary(owner_uid: str) -> dict:
     """Return dashboard aggregates and recent rows without per-row API calls."""
     with SessionLocal() as session:
-        total_inspections = session.scalar(select(func.count()).select_from(Inspection)) or 0
-        total_detections = session.scalar(select(func.coalesce(func.sum(Inspection.detection_count), 0))) or 0
+        owner_filter = Inspection.owner_uid == owner_uid
+        total_inspections = session.scalar(select(func.count()).select_from(Inspection).where(owner_filter)) or 0
+        total_detections = session.scalar(select(func.coalesce(func.sum(Inspection.detection_count), 0)).where(owner_filter)) or 0
         grouped = session.execute(
             select(Inspection.priority, Inspection.review_status, func.count())
+            .where(owner_filter)
             .group_by(Inspection.priority, Inspection.review_status)
         ).all()
         detection_rows = session.execute(
-            select(Inspection.detections_json).order_by(Inspection.id.desc())
+            select(Inspection.detections_json).where(owner_filter).order_by(Inspection.id.desc())
         )
         recent = session.scalars(
-            select(Inspection).order_by(Inspection.id.desc()).limit(8)
+            select(Inspection).where(owner_filter).order_by(Inspection.id.desc()).limit(8)
         ).all()
 
     class_counts = {

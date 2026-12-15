@@ -101,7 +101,7 @@ export default function PriorityMapPage() {
     const timeoutId = window.setTimeout(() => controller.abort(), 12000);
 
     try {
-      const response = await fetch(`${API_URL}/inspections`, {
+      const response = await fetch(`${API_URL}/inspections?scope=map&limit=5000`, {
         cache: "no-store",
         signal: controller.signal,
       });
